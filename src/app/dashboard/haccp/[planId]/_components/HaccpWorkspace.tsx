@@ -502,6 +502,19 @@ function PlanSummaryHeader({
           </dd>
         </div>
       </dl>
+      {active && (
+        // HACCP-007 — vista previa del Plan HACCP formal (versión activa). Siempre permitida.
+        <p className="haccp-report-cta">
+          <a
+            className="button button--ghost"
+            href={`/dashboard/haccp/${plan.id}/report?version=${active.id}`}
+            target="_blank"
+            rel="noopener"
+          >
+            Vista previa del Plan HACCP
+          </a>
+        </p>
+      )}
       <dl className="meta-grid">
         <div>
           <dt>Código</dt>

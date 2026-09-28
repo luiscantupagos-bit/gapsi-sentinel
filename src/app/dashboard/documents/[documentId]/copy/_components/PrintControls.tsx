@@ -8,17 +8,26 @@
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 
-export function PrintControls({ backHref, note }: { backHref: string; note: string }) {
+export function PrintControls({
+  backHref,
+  note,
+  autoPrint = true,
+}: {
+  backHref: string;
+  note: string;
+  /** Abre el diálogo de impresión al cargar (default). `false` = sólo vista previa. */
+  autoPrint?: boolean;
+}) {
   const printed = useRef(false);
   useEffect(() => {
     // Abre el diálogo una sola vez al cargar. El navegador no informa de forma
     // confiable si se imprimió físicamente; por eso el registro se marca como
     // "generada", no "impresa" (§78).
-    if (printed.current) return;
+    if (!autoPrint || printed.current) return;
     printed.current = true;
     const t = setTimeout(() => window.print(), 400);
     return () => clearTimeout(t);
-  }, []);
+  }, [autoPrint]);
   return (
     <div className="no-print copy-controls">
       <p className="muted">{note}</p>
