@@ -433,17 +433,17 @@ export default async function DashboardPage() {
               <p className="minisummary__title">Proyectos</p>
               <ul className="minisummary__list">
                 <li>
-                  <Link href="/dashboard/projects?status=active">Activos</Link>
+                  <Link href="/dashboard/projects/list?status=active">Activos</Link>
                   <span>{projectSummary.active}</span>
                 </li>
                 <li>
-                  <Link href="/dashboard/projects?status=active">En riesgo</Link>
+                  <Link href="/dashboard/projects/list?risk=1">En riesgo</Link>
                   <span className={projectSummary.atRisk > 0 ? 'is-warn' : undefined}>
                     {projectSummary.atRisk}
                   </span>
                 </li>
                 <li>
-                  <Link href="/dashboard/tasks">Hitos próximos</Link>
+                  <Link href="/dashboard/projects">Hitos próximos</Link>
                   <span>{upcomingMilestones.length}</span>
                 </li>
               </ul>

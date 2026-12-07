@@ -112,6 +112,7 @@ describe('TASK-009 UI — integración con el dashboard', () => {
     expect(dashboard).toMatch(/getProjectSummary/);
     // PLATFORM-UX-REDESIGN fase 3: el KPI de tareas vencidas apunta a la segunda capa ya filtrada.
     expect(dashboard).toMatch(/href="\/dashboard\/tasks\/list\?tab=overdue"/);
-    expect(dashboard).toMatch(/href="\/dashboard\/projects\?status=active"/);
+    // PLATFORM-UX-REDESIGN fase 4: el mini-resumen de Proyectos abre la segunda capa filtrada.
+    expect(dashboard).toMatch(/href="\/dashboard\/projects\/list\?status=active"/);
   });
 });

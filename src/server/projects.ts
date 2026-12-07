@@ -12,7 +12,9 @@ import { saveDocumentFile } from './document-storage';
 import {
   PROJECT_PRIORITIES,
   PROJECT_STATUSES,
+  PROJECT_STATUS_LABEL,
   PROJECT_TYPES,
+  PROJECT_TYPE_LABEL,
   MILESTONE_STATUSES,
   assertProjectTransition,
   isProjectReopen,
@@ -209,6 +211,200 @@ export async function getProjectSummary(organizationId: string) {
     atRisk: active.filter((p) => p.targetDate && isoDate(p.targetDate)! < t).length,
     planned: all.filter((p) => p.status === 'planned').length,
     completed: all.filter((p) => p.status === 'completed').length,
+  };
+}
+
+// --- Landing «resumen primero» (PLATFORM-UX-REDESIGN Fase 4) -----------------
+// Composición sobre consultas existentes (project.findMany + task.groupBy + listMilestones).
+// SOLO datos reales; sin métricas financieras ni de riesgo estructurado (no existen esos campos).
+
+export interface ProjectsLandingBucket {
+  key: string;
+  label: string;
+  value: number;
+}
+export interface ProjectsLandingLoad {
+  userId: string;
+  name: string;
+  value: number;
+}
+export interface ProjectsLandingMilestone {
+  id: string;
+  name: string;
+  projectId: string;
+  projectFolio: string | null;
+  targetDate: string | null;
+  overdue: boolean;
+}
+export interface ProjectsLandingRecent {
+  id: string;
+  folio: string;
+  name: string;
+  status: string;
+  progress: number;
+  targetDate: string | null;
+  createdAt: string | null;
+}
+export interface ProjectsLanding {
+  summary: {
+    total: number;
+    active: number;
+    planned: number;
+    onHold: number;
+    underReview: number;
+    completed: number;
+    cancelled: number;
+    atRisk: number;
+    avgProgressActive: number | null;
+    openTasks: number;
+    overdueTasks: number;
+    upcomingMilestones: number;
+    overdueMilestones: number;
+  };
+  byStatus: ProjectsLandingBucket[];
+  byType: ProjectsLandingBucket[];
+  responsibleLoad: ProjectsLandingLoad[];
+  milestones: ProjectsLandingMilestone[];
+  recent: ProjectsLandingRecent[];
+}
+
+const TERMINAL_PROJECT_STATUSES = ['completed', 'cancelled'] as const;
+
+export async function getProjectsLanding(organizationId: string): Promise<ProjectsLanding> {
+  const prisma = getPrisma();
+  const t = today();
+  const in60 = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+
+  const [projects, overdueTaskCount, openTaskCount, milestonesAll] = await Promise.all([
+    prisma.project.findMany({ where: { organizationId }, orderBy: { createdAt: 'desc' } }),
+    prisma.task.count({
+      where: {
+        organizationId,
+        projectId: { not: null },
+        status: { notIn: ['completed', 'cancelled'] },
+        targetDate: { lt: new Date(`${t}T00:00:00.000Z`) },
+      },
+    }),
+    prisma.task.count({
+      where: {
+        organizationId,
+        projectId: { not: null },
+        status: { notIn: ['completed', 'cancelled'] },
+      },
+    }),
+    listMilestones(organizationId),
+  ]);
+
+  const byStatusMap = new Map<string, number>();
+  const byTypeMap = new Map<string, number>();
+  const loadMap = new Map<string, number>();
+  let active = 0;
+  let planned = 0;
+  let onHold = 0;
+  let underReview = 0;
+  let completed = 0;
+  let cancelled = 0;
+  let atRisk = 0;
+  let activeProgressSum = 0;
+
+  for (const p of projects) {
+    byStatusMap.set(p.status, (byStatusMap.get(p.status) ?? 0) + 1);
+    byTypeMap.set(p.projectType, (byTypeMap.get(p.projectType) ?? 0) + 1);
+    const terminal = (TERMINAL_PROJECT_STATUSES as readonly string[]).includes(p.status);
+    if (!terminal && p.responsibleUserId) {
+      loadMap.set(p.responsibleUserId, (loadMap.get(p.responsibleUserId) ?? 0) + 1);
+    }
+    switch (p.status) {
+      case 'active':
+        active += 1;
+        activeProgressSum += p.progress ?? 0;
+        if (p.targetDate && isoDate(p.targetDate)! < t) atRisk += 1;
+        break;
+      case 'planned':
+        planned += 1;
+        break;
+      case 'on_hold':
+        onHold += 1;
+        break;
+      case 'under_review':
+        underReview += 1;
+        break;
+      case 'completed':
+        completed += 1;
+        break;
+      case 'cancelled':
+        cancelled += 1;
+        break;
+    }
+  }
+
+  const names = await userNames([...loadMap.keys()]);
+
+  const byStatus: ProjectsLandingBucket[] = PROJECT_STATUSES.filter(
+    (s) => (byStatusMap.get(s) ?? 0) > 0,
+  ).map((s) => ({ key: s, label: PROJECT_STATUS_LABEL[s], value: byStatusMap.get(s) ?? 0 }));
+
+  const byType: ProjectsLandingBucket[] = PROJECT_TYPES.filter(
+    (ty) => (byTypeMap.get(ty) ?? 0) > 0,
+  ).map((ty) => ({ key: ty, label: PROJECT_TYPE_LABEL[ty], value: byTypeMap.get(ty) ?? 0 }));
+
+  const responsibleLoad: ProjectsLandingLoad[] = [...loadMap.entries()]
+    .map(([userId, value]) => ({ userId, name: names.get(userId) ?? userId, value }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 6);
+
+  const overdueMs = milestonesAll.filter((m) => m.overdue);
+  const upcomingMs = milestonesAll.filter(
+    (m) =>
+      !m.overdue &&
+      m.status !== 'reached' &&
+      m.status !== 'cancelled' &&
+      !!m.targetDate &&
+      m.targetDate >= t &&
+      m.targetDate <= in60,
+  );
+  const milestones: ProjectsLandingMilestone[] = [...overdueMs, ...upcomingMs]
+    .slice(0, 6)
+    .map((m) => ({
+      id: m.id,
+      name: m.name,
+      projectId: m.projectId,
+      projectFolio: m.projectFolio,
+      targetDate: m.targetDate,
+      overdue: m.overdue,
+    }));
+
+  const recent: ProjectsLandingRecent[] = projects.slice(0, 6).map((p) => ({
+    id: p.id,
+    folio: p.folio,
+    name: p.name,
+    status: p.status,
+    progress: p.progress,
+    targetDate: isoDate(p.targetDate),
+    createdAt: isoDate(p.createdAt),
+  }));
+
+  return {
+    summary: {
+      total: projects.length,
+      active,
+      planned,
+      onHold,
+      underReview,
+      completed,
+      cancelled,
+      atRisk,
+      avgProgressActive: active > 0 ? Math.round(activeProgressSum / active) : null,
+      openTasks: openTaskCount,
+      overdueTasks: overdueTaskCount,
+      upcomingMilestones: upcomingMs.length,
+      overdueMilestones: overdueMs.length,
+    },
+    byStatus,
+    byType,
+    responsibleLoad,
+    milestones,
+    recent,
   };
 }
 
