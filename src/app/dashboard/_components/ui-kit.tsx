@@ -305,6 +305,41 @@ export function SkeletonCard({ lines = 3 }: { lines?: number }) {
   );
 }
 
+/**
+ * Skeleton de SEGUNDA capa (listados `/list`): back link + encabezado + barra de filtros + filas de
+ * tabla. Compartido por todas las vistas de listado para coherencia con el skeleton de su landing
+ * (PLATFORM-UX-REDESIGN Fase 5 hardening). Determinista y sin estado.
+ */
+export function ListPageSkeleton({
+  label = 'Cargando listado',
+  filters = 4,
+  rows = 8,
+}: {
+  label?: string;
+  filters?: number;
+  rows?: number;
+}) {
+  return (
+    <main className="container" aria-busy="true" aria-label={label}>
+      <SkeletonBlock height="0.9rem" width="200px" />
+      <div className="ui-skeleton-head">
+        <SkeletonBlock height="1.6rem" width="min(260px, 55%)" />
+        <SkeletonBlock height="1rem" width="min(360px, 72%)" />
+      </div>
+      <div className="ui-skeleton-filters">
+        {Array.from({ length: filters }).map((_, i) => (
+          <SkeletonBlock key={i} height="2.2rem" width="150px" radius="8px" />
+        ))}
+      </div>
+      <div className="ui-skeleton-table">
+        {Array.from({ length: rows }).map((_, i) => (
+          <SkeletonBlock key={i} height="2.4rem" width="100%" radius="6px" />
+        ))}
+      </div>
+    </main>
+  );
+}
+
 // --- AlertList ---------------------------------------------------------------
 export interface AlertItem {
   id: string;

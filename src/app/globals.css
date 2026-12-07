@@ -7257,6 +7257,17 @@ table td.mono {
   gap: var(--space-2);
   margin-bottom: var(--space-5);
 }
+.ui-skeleton-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+.ui-skeleton-table {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
 @media (prefers-reduced-motion: reduce) {
   .ui-skeleton__line,
   .ui-skeleton__block {
