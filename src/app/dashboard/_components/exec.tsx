@@ -126,7 +126,11 @@ export function Gauge({ value, color }: { value: number; color: string }) {
       role="img"
       aria-label={`Cumplimiento ${clamped}%`}
     >
-      <title>Cumplimiento: {clamped}%</title>
+      {/* PLATFORM-UX-REDESIGN fase 1 — hijo de texto ÚNICO (string interpolado): un `<title>` SVG
+          con hijos mixtos texto+expresión genera marcadores de comentario en SSR que el navegador
+          elimina dentro de <title>, provocando mismatch de hidratación. Un solo string evita el
+          desajuste sin suprimir la advertencia. */}
+      <title>{`Cumplimiento: ${clamped}%`}</title>
       <path
         d={track}
         fill="none"
@@ -151,7 +155,7 @@ export function Gauge({ value, color }: { value: number; color: string }) {
         fontWeight="700"
         fill="#16202b"
       >
-        {clamped}%
+        {`${clamped}%`}
       </text>
     </svg>
   );
@@ -396,9 +400,7 @@ export function TrendChart({
               role="img"
               aria-label={`${s.label}, ${months[i]}: ${v}`}
             >
-              <title>
-                {months[i]} · {s.label}: {v}
-              </title>
+              <title>{`${months[i]} · ${s.label}: ${v}`}</title>
             </circle>
           )),
         )}

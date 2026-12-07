@@ -1,8 +1,7 @@
 import { redirect } from 'next/navigation';
 import { getServerSession } from '@/server/session';
 import { getPrisma } from '@/server/db';
-import { AppSidebar } from './_components/AppSidebar';
-import { AppTopbar } from './_components/AppTopbar';
+import { AppShell } from './_components/AppShell';
 
 /**
  * Layout del área privada. Segunda barrera de autorización en servidor: aunque
@@ -37,17 +36,13 @@ export default async function DashboardLayout({
   ]);
 
   return (
-    <div className="shell">
-      <AppSidebar />
-      <div className="shell__main">
-        <AppTopbar
-          orgName={org?.name ?? 'Organización'}
-          siteName={site?.name ?? null}
-          userName={user?.displayName ?? user?.email ?? 'Usuario'}
-          role={session.role}
-        />
-        <div className="shell__content">{children}</div>
-      </div>
-    </div>
+    <AppShell
+      orgName={org?.name ?? 'Organización'}
+      siteName={site?.name ?? null}
+      userName={user?.displayName ?? user?.email ?? 'Usuario'}
+      role={session.role}
+    >
+      {children}
+    </AppShell>
   );
 }

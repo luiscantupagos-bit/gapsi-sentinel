@@ -36,9 +36,9 @@ describe('navegación principal (CORE-ALIGN-001)', () => {
     for (const h of hrefs) expect(h.startsWith('/dashboard')).toBe(true);
   });
 
-  it('está agrupado por las secciones definitivas', () => {
+  it('está agrupado por dominio operativo (PLATFORM-UX-REDESIGN fase 1)', () => {
     const titles = NAV_GROUPS.map((g) => g.title).filter(Boolean);
-    expect(titles).toEqual(['Cumplimiento', 'Mejora', 'Trabajo', 'Desempeño', 'Administración']);
+    expect(titles).toEqual(['Gestión', 'Cumplimiento', 'Análisis', 'Operación', 'Sistema']);
   });
 
   it('resuelve el ítem activo por prefijo más específico', () => {

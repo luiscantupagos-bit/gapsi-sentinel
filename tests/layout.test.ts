@@ -40,16 +40,19 @@ describe('layout amplio (TASK-007)', () => {
     expect(css).toMatch(/\.table-wrap\s*\{[^}]*overflow-x:\s*auto/);
   });
 
-  it('colapsa a una columna en móvil sin desbordar', () => {
-    expect(css).toMatch(/@media\s*\(max-width:\s*720px\)/);
-    // El shell pasa a columna, el contenido se ancla al viewport (100%) y el
-    // sidebar (ahora franja horizontal) desplaza su contenido internamente para
-    // no desbordar la página.
-    const mobile = css.slice(css.indexOf('@media (max-width: 720px)'));
-    expect(mobile).toMatch(/\.shell\s*\{[^}]*flex-direction:\s*column/);
-    expect(mobile).toMatch(/\.shell__content\s*\{[^}]*width:\s*100%/);
-    // La navegación (franja horizontal) desplaza su contenido internamente.
-    expect(mobile).toMatch(/\.sidebar__scroll\s*\{[^}]*overflow-x:\s*auto/);
+  it('el sidebar se vuelve drawer lateral en móvil/tablet pequeño sin desbordar', () => {
+    // PLATFORM-UX-REDESIGN fase 1: en ≤768px el sidebar deja de ser una franja
+    // horizontal y pasa a ser un DRAWER fuera de lienzo (position:fixed +
+    // translateX(-100%)) que entra con `is-open`, sobre un scrim. Como está fuera
+    // del flujo, el contenido ocupa el ancho sin desbordar.
+    expect(css).toMatch(/@media\s*\(max-width:\s*768px\)/);
+    const mobile = css.slice(css.indexOf('@media (max-width: 768px)'));
+    expect(mobile).toMatch(/\.sidebar\s*\{[^}]*position:\s*fixed/);
+    expect(mobile).toMatch(/\.sidebar\s*\{[^}]*transform:\s*translateX\(-100%\)/);
+    expect(mobile).toMatch(/\.sidebar\.is-open\s*\{[^}]*transform:\s*translateX\(0\)/);
+    // Scrim de fondo y botón de menú visibles en móvil.
+    expect(css).toMatch(/\.shell__scrim\s*\{[^}]*position:\s*fixed/);
+    expect(mobile).toMatch(/\.topbar__menu\s*\{[^}]*display:\s*inline-flex/);
   });
 
   it('las rejillas de tarjetas son responsive (auto-fit)', () => {
