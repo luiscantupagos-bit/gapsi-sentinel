@@ -21,6 +21,8 @@ import {
   isChecklistResult,
   summarizeChecklist,
 } from '@/features/audits/checklist';
+import { DEFAULT_NOT_APPLICABLE_POLICY, validateNotApplicable } from '@/features/audit-engine';
+import { getAuditScore } from './audit-scoring';
 
 type Tx = Prisma.TransactionClient;
 
@@ -454,6 +456,57 @@ export async function transitionAudit(
   });
 }
 
+/**
+ * Cierra la ejecución de una auditoría (AUDIT-003 §12): valida readiness
+ * (preparada + sin requisitos pendientes), calcula el resumen final de
+ * cumplimiento, transiciona a `completed` (reutilizando la máquina de estados) y
+ * registra el cierre en el historial. NO altera snapshots ni la versión de
+ * framework. Devuelve el resultado de ejecución final (estable).
+ */
+export async function completeAudit(
+  organizationId: string,
+  actorId: string,
+  auditId: string,
+  opts: { conclusion?: string | null } = {},
+): Promise<Awaited<ReturnType<typeof getAuditScore>>> {
+  await loadScoped(organizationId, auditId); // valida existencia/scoping (lanza si no existe)
+  const prepared = await getPrisma().auditRequirementSnapshot.count({
+    where: { auditId, organizationId },
+  });
+  if (prepared === 0) {
+    throw new AuditValidationError([
+      'La auditoría no está preparada: genera el checklist primero.',
+    ]);
+  }
+  const pending = await getPrisma().auditChecklistItem.count({
+    where: { auditId, organizationId, result: 'no_evaluado' },
+  });
+  if (pending > 0) {
+    throw new AuditValidationError([`No se puede completar: ${pending} requisito(s) sin evaluar.`]);
+  }
+  // Resumen final ANTES de transicionar (determinista; no muta snapshots).
+  const score = await getAuditScore(organizationId, auditId);
+  // Transición formal (valida permisos y la máquina de estados under_review→completed).
+  await transitionAudit(organizationId, actorId, auditId, 'completed');
+  const detail =
+    score.method === 'no_score'
+      ? `Progreso ${score.overall.progressPct}% (sin scoring de cumplimiento)`
+      : `Cumplimiento ${score.overall.compliancePct ?? 0}% · progreso ${score.overall.progressPct}% · críticos incumplidos ${score.overall.criticalUnmet}`;
+  await withOrgContext(organizationId, async (tx) => {
+    if (opts.conclusion?.trim()) {
+      await tx.audit.update({
+        where: { id: auditId },
+        data: { conclusion: opts.conclusion.trim() },
+      });
+    }
+    await recordStatus(tx, organizationId, auditId, 'audit.completed', actorId, {
+      toStatus: 'completed',
+      detail,
+    });
+  });
+  return score;
+}
+
 // --- Equipo / agenda / alcance ----------------------------------------------
 
 export async function addTeamMember(
@@ -635,6 +688,7 @@ export async function generateChecklist(
     select: {
       id: true,
       versionNumber: true,
+      versionLabel: true,
       frameworkId: true,
       framework: { select: { code: true, name: true } },
     },
@@ -643,6 +697,7 @@ export async function generateChecklist(
     throw new AuditValidationError([
       'La versión de plantilla no está publicada o no es accesible.',
     ]);
+  const normLabel = `${version.framework.code} ${version.versionLabel ?? `v${version.versionNumber}`}`;
 
   const sections = await prisma.templateSection.findMany({
     where: { templateVersionId: version.id },
@@ -666,16 +721,23 @@ export async function generateChecklist(
     throw new AuditValidationError(['La versión no tiene requisitos.']);
 
   return withOrgContext(organizationId, async (tx) => {
-    // Reemplaza snapshots previos si aún no se ejecuta (los checklist items se
-    // recrean; el historial permanece append-only).
+    // IDEMPOTENCIA (AUDIT-003 §2.2): los snapshots y checklist items NO pueden
+    // borrarse físicamente (triggers fn_block_delete trg_ars_nodel/trg_aci_nodel),
+    // así que preparar dos veces NO debe duplicar. Si ya existen snapshots de ESTA
+    // misma versión, es un no-op que devuelve el conteo existente. Si existen de
+    // OTRA versión, se rechaza (no se mezclan ni se sobreescribe contenido sellado).
     const existing = await tx.auditRequirementSnapshot.findMany({
       where: { auditId, organizationId },
-      select: { id: true },
+      select: { templateVersionId: true },
     });
     if (existing.length) {
-      await tx.auditChecklistItem
-        .deleteMany({ where: { auditId, organizationId } })
-        .catch(() => {});
+      const sameVersion = existing.every((s) => s.templateVersionId === version.id);
+      if (!sameVersion) {
+        throw new AuditValidationError([
+          'La auditoría ya tiene un checklist de otra versión. Cancela y crea una auditoría nueva para cambiar la versión.',
+        ]);
+      }
+      return existing.length;
     }
     let seq = 1;
     for (const r of requirements) {
@@ -717,7 +779,7 @@ export async function generateChecklist(
       data: {
         frameworkId: version.frameworkId,
         templateVersionId: version.id,
-        normVersionLabel: `${version.framework.code} v${version.versionNumber}`,
+        normVersionLabel: normLabel,
       },
     });
     await recordStatus(tx, organizationId, auditId, 'audit.checklist_generated', actorId, {
@@ -754,6 +816,17 @@ export async function setChecklistResult(
     throw new AuditValidationError(['La auditoría está en solo lectura.']);
   }
   const nextResult = input.result && isChecklistResult(input.result) ? input.result : item.result;
+  // Política "No aplica" (AUDIT-003 §4): nunca un NA silencioso. El motivo lo
+  // aporta el evaluador (campo `comment`); `decidedBy` es el actor y `date` la
+  // marca de actualización. Se exige al fijar el resultado en `no_aplica`.
+  if (nextResult === 'no_aplica') {
+    const reason = input.comment ?? item.comment;
+    const issues = validateNotApplicable(
+      { reason, decidedBy: actorId, date: new Date().toISOString() },
+      DEFAULT_NOT_APPLICABLE_POLICY,
+    );
+    if (issues.length) throw new AuditValidationError(issues);
+  }
   await withOrgContext(organizationId, async (tx) => {
     await tx.auditChecklistItem.update({
       where: { id: checklistItemId },
