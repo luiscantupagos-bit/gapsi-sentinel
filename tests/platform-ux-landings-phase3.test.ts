@@ -23,6 +23,7 @@ const tasksList = read(`${base}/tasks/list/page.tsx`);
 const haccpLanding = read(`${base}/haccp/page.tsx`);
 const haccpList = read(`${base}/haccp/list/page.tsx`);
 const haccpLandingServer = read(`${server}/haccp-landing.ts`);
+const dashboard = read(`${base}/page.tsx`);
 
 // Un UUID «crudo» como texto visible sería fuga; las landings muestran folios/códigos, nunca ids.
 const UUID_RE = /["'>][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -173,5 +174,16 @@ describe('D. HACCP landing REUTILIZA la metodología (no la reimplementa)', () =
   it('documenta el DATA-GAP y la nota de desempeño del agregado', () => {
     expect(haccpLandingServer).toContain('HACCP-CAPA-LINK');
     expect(haccpLandingServer).toContain('HACCP-LANDING-AGGREGATE-PERF');
+  });
+});
+
+describe('E. Navegación contextual del Dashboard hacia Tareas (cierre fase 3)', () => {
+  it('el KPI «Tareas vencidas» abre la segunda capa YA filtrada, no la landing que ignora ?tab=', () => {
+    expect(dashboard).toContain('/dashboard/tasks/list?tab=overdue');
+    expect(dashboard).not.toContain('/dashboard/tasks?tab=overdue');
+  });
+  it('los enlaces de inicio a Tareas (home) siguen apuntando a la landing resumen', () => {
+    // El contexto filtrado va a /list?tab=; los accesos de «ir al módulo» sí van a la landing.
+    expect(dashboard).toMatch(/href="\/dashboard\/tasks"/);
   });
 });

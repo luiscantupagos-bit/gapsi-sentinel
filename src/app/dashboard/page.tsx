@@ -220,7 +220,7 @@ export default async function DashboardPage() {
           value={taskSummary.overdue}
           tone={taskSummary.overdue > 0 ? 'red' : 'green'}
           context={`${taskSummary.open} abiertas`}
-          href="/dashboard/tasks?tab=overdue"
+          href="/dashboard/tasks/list?tab=overdue"
         />
         <KpiTile
           icon={<IconCapa />}

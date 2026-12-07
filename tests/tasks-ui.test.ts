@@ -110,7 +110,8 @@ describe('TASK-009 UI — integración con el dashboard', () => {
   it('agrega métricas reales de tareas/proyectos con tarjetas clickeables', () => {
     expect(dashboard).toMatch(/getTaskSummary/);
     expect(dashboard).toMatch(/getProjectSummary/);
-    expect(dashboard).toMatch(/href="\/dashboard\/tasks\?tab=overdue"/);
+    // PLATFORM-UX-REDESIGN fase 3: el KPI de tareas vencidas apunta a la segunda capa ya filtrada.
+    expect(dashboard).toMatch(/href="\/dashboard\/tasks\/list\?tab=overdue"/);
     expect(dashboard).toMatch(/href="\/dashboard\/projects\?status=active"/);
   });
 });
