@@ -112,6 +112,37 @@ export function Skeleton({ lines = 3, className }: { lines?: number; className?:
   );
 }
 
+/** Bloque de carga rectangular (alto/ancho configurables) para aproximar valores, gráficas o KPIs. */
+export function SkeletonBlock({
+  height = '1rem',
+  width,
+  radius,
+  className,
+}: {
+  height?: string | number;
+  width?: string | number;
+  radius?: string | number;
+  className?: string;
+}) {
+  return (
+    <span
+      className={`ui-skeleton__block${className ? ` ${className}` : ''}`}
+      style={{ height, width, borderRadius: radius }}
+      aria-hidden="true"
+    />
+  );
+}
+
+/** Tarjeta de carga: aproxima una tarjeta real (encabezado + líneas) para minimizar layout shift. */
+export function SkeletonCard({ lines = 3 }: { lines?: number }) {
+  return (
+    <div className="ui-card ui-skeleton-card" aria-hidden="true">
+      <SkeletonBlock height="1.3rem" width="55%" />
+      <Skeleton lines={lines} />
+    </div>
+  );
+}
+
 // --- AlertList ---------------------------------------------------------------
 export interface AlertItem {
   id: string;
