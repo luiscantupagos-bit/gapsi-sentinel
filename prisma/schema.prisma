@@ -319,6 +319,15 @@ model TemplateVersion {
   /// status: draft | published | archived
   status                String    @default("draft")
   contentHash           String?   @map("content_hash")
+  /// Etiqueta normativa legible de la edición (p. ej. "2015", "2026", "Rev. 4").
+  /// Distinta de versionNumber (secuencial interno del catálogo). AUDIT-002.
+  versionLabel          String?   @map("version_label")
+  /// Fecha efectiva conocida de la edición/package. Nullable (compat. histórica).
+  effectiveDate         DateTime? @map("effective_date") @db.Date
+  /// Configuración declarativa de scoring del package (ScoringConfig validada).
+  scoringConfig         Json?     @map("scoring_config")
+  /// Metadata/provenance del origen (lista blanca; nunca texto normativo completo).
+  sourceMetadata        Json?     @map("source_metadata")
   publishedAt           DateTime? @map("published_at") @db.Timestamptz(6)
   createdBy             String?   @map("created_by") @db.Uuid
   createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -331,6 +340,7 @@ model TemplateVersion {
   diagnostics Diagnostic[]
 
   @@unique([frameworkId, versionNumber])
+  @@unique([frameworkId, versionLabel], map: "template_versions_framework_version_label_key")
   @@unique([id, organizationId])
   @@index([scope])
   @@index([organizationId, frameworkId, status])
@@ -367,6 +377,10 @@ model TemplateRequirement {
   code              String
   title             String
   description       String?
+  /// Guía RICA estructurada (RequirementGuidance del Audit Engine): evidencia
+  /// esperada, guía de auditoría, brechas comunes, preguntas, etc. AUDIT-002.
+  /// No duplica code/title/description/isCritical (tienen columna propia).
+  guidance          Json?   @map("guidance")
   isCritical        Boolean @default(false) @map("is_critical")
   position          Int
 
@@ -700,7 +714,7 @@ model DocumentVersion {
   // sellado y los registros (record_instances) lo referencian por versión.
   formSchema Json? @map("form_schema")
 
-  document Document          @relation(fields: [documentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  document Document         @relation(fields: [documentId, organizationId], references: [id, organizationId], onDelete: Restrict)
   files    DocumentFile[]
   records  RecordInstance[]
 
@@ -1011,9 +1025,9 @@ model RecordInstance {
   documentVersionId String @map("document_version_id") @db.Uuid
 
   /// SNAPSHOT mínimo para auditoría/reportes (§41); el esquema vive en la versión.
-  formCode         String  @map("form_code")
-  formTitle        String  @map("form_title")
-  formVersionLabel String  @map("form_version_label")
+  formCode         String @map("form_code")
+  formTitle        String @map("form_title")
+  formVersionLabel String @map("form_version_label")
 
   /// status: draft | in_progress | submitted | reviewed | closed | cancelled
   status String @default("draft")
@@ -3199,14 +3213,14 @@ model HaccpPlanVersion {
 
   // HACCP-CORE-DATA-GAPS §D — USO PREVISTO (version-owned; información propia del estudio HACCP).
   // Todos opcionales; la nueva versión los clona; publicado inmutable.
-  intendedUse             String? @map("intended_use")
-  intendedConsumer        String? @map("intended_consumer")
-  sensitiveGroups         String? @map("sensitive_groups")
-  usageConditions         String? @map("usage_conditions")
-  distributionConditions  String? @map("distribution_conditions")
-  preparationOrHandling   String? @map("preparation_or_handling")
-  misuseConsiderations    String? @map("misuse_considerations")
-  otherIntendedUseNotes   String? @map("other_intended_use_notes")
+  intendedUse            String? @map("intended_use")
+  intendedConsumer       String? @map("intended_consumer")
+  sensitiveGroups        String? @map("sensitive_groups")
+  usageConditions        String? @map("usage_conditions")
+  distributionConditions String? @map("distribution_conditions")
+  preparationOrHandling  String? @map("preparation_or_handling")
+  misuseConsiderations   String? @map("misuse_considerations")
+  otherIntendedUseNotes  String? @map("other_intended_use_notes")
 
   // HACCP-002: verificación in situ del diagrama de flujo (por VERSIÓN completa, §E18).
   flowVerifiedOnSite    Boolean   @default(false) @map("flow_verified_on_site")
@@ -3214,18 +3228,18 @@ model HaccpPlanVersion {
   flowVerifiedBy        String?   @map("flow_verified_by") @db.Uuid
   flowVerificationNotes String?   @map("flow_verification_notes")
 
-  plan         HaccpPlan                @relation(fields: [planId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  team         HaccpTeamMember[]
-  references   HaccpSourceReference[]
-  steps        HaccpProcessStep[]
-  connections  HaccpProcessConnection[]
-  inputs       HaccpProcessInput[]
-  outputs      HaccpProcessOutput[]
-  hazards      HaccpHazard[]
-  riskMatrix   HaccpRiskMatrixConfig?
-  assessments  HaccpControlAssessment[]
-  controlPlans HaccpControlPlan[]
-  validations  HaccpControlValidation[]
+  plan                    HaccpPlan                     @relation(fields: [planId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  team                    HaccpTeamMember[]
+  references              HaccpSourceReference[]
+  steps                   HaccpProcessStep[]
+  connections             HaccpProcessConnection[]
+  inputs                  HaccpProcessInput[]
+  outputs                 HaccpProcessOutput[]
+  hazards                 HaccpHazard[]
+  riskMatrix              HaccpRiskMatrixConfig?
+  assessments             HaccpControlAssessment[]
+  controlPlans            HaccpControlPlan[]
+  validations             HaccpControlValidation[]
   verificationDefinitions HaccpVerificationDefinition[]
 
   @@unique([planId, versionLabel])
@@ -3329,27 +3343,27 @@ model HaccpVerificationDefinition {
 /// operativo real vive en la Task nativa. El resultado técnico (conforme/no conforme/no
 /// concluyente) es distinto del estado de la Task. No se re-clona por versión (es histórico).
 model HaccpVerificationOccurrence {
-  id                    String    @id @default(uuid()) @db.Uuid
-  organizationId        String    @map("organization_id") @db.Uuid
-  planId                String    @map("plan_id") @db.Uuid
-  verificationLogicalId String    @map("verification_logical_id") @db.Uuid
-  occurrenceKey         String    @map("occurrence_key")
-  title                 String
-  plannedStart          DateTime? @map("planned_start") @db.Date
-  dueAt                 DateTime? @map("due_at") @db.Date
-  responsibleUserId     String?   @map("responsible_user_id") @db.Uuid
-  taskId                String?   @map("task_id") @db.Uuid
-  recordId              String?   @map("record_id") @db.Uuid
-  recordDocumentVersionId String? @map("record_document_version_id") @db.Uuid
+  id                      String    @id @default(uuid()) @db.Uuid
+  organizationId          String    @map("organization_id") @db.Uuid
+  planId                  String    @map("plan_id") @db.Uuid
+  verificationLogicalId   String    @map("verification_logical_id") @db.Uuid
+  occurrenceKey           String    @map("occurrence_key")
+  title                   String
+  plannedStart            DateTime? @map("planned_start") @db.Date
+  dueAt                   DateTime? @map("due_at") @db.Date
+  responsibleUserId       String?   @map("responsible_user_id") @db.Uuid
+  taskId                  String?   @map("task_id") @db.Uuid
+  recordId                String?   @map("record_id") @db.Uuid
+  recordDocumentVersionId String?   @map("record_document_version_id") @db.Uuid
   /// result: conforme | no_conforme | no_concluyente
-  result                String?
-  conclusion            String?
+  result                  String?
+  conclusion              String?
   /// status: scheduled | superseded | cancelled (operativo real = Task).
-  status                String    @default("scheduled")
-  completedAt           DateTime? @map("completed_at") @db.Timestamptz(6)
-  closedBy              String?   @map("closed_by") @db.Uuid
-  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  status                  String    @default("scheduled")
+  completedAt             DateTime? @map("completed_at") @db.Timestamptz(6)
+  closedBy                String?   @map("closed_by") @db.Uuid
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@unique([id, organizationId])
   @@unique([organizationId, verificationLogicalId, occurrenceKey])
@@ -3558,29 +3572,29 @@ model HaccpProcessConnection {
 /// identidad LÓGICA estable entre versiones. Enriquece la etapa: qué entra, de qué tipo y de
 /// dónde proviene (proveedor externo, etapa anterior, otro proceso, almacén, retrabajo…).
 model HaccpProcessInput {
-  id                 String    @id @default(uuid()) @db.Uuid
-  organizationId     String    @map("organization_id") @db.Uuid
-  planVersionId      String    @map("plan_version_id") @db.Uuid
-  processStepId      String    @map("process_step_id") @db.Uuid
-  inputLogicalId     String    @map("input_logical_id") @db.Uuid
-  name               String
+  id                  String    @id @default(uuid()) @db.Uuid
+  organizationId      String    @map("organization_id") @db.Uuid
+  planVersionId       String    @map("plan_version_id") @db.Uuid
+  processStepId       String    @map("process_step_id") @db.Uuid
+  inputLogicalId      String    @map("input_logical_id") @db.Uuid
+  name                String
   /// input_type: raw_material|ingredient|packaging_material|contact_material|reusable_material|
   /// utility|water|air|chemical|intermediate_product|rework|returned_material|
   /// equipment_or_utensil_related|other
-  inputType          String    @map("input_type")
+  inputType           String    @map("input_type")
   /// source_type: supplier|previous_step|internal_process|storage|rework|return|other
-  sourceType         String    @default("supplier") @map("source_type")
+  sourceType          String    @default("supplier") @map("source_type")
   /// Identidad LÓGICA de la etapa origen (process_step_id) cuando source_type = previous_step.
-  sourceProcessStepId String?  @map("source_process_step_id") @db.Uuid
+  sourceProcessStepId String?   @map("source_process_step_id") @db.Uuid
   /// Relación con una fuente HACCP existente (materia prima / documento), sin duplicar ficha.
-  sourceReferenceId  String?   @map("source_reference_id") @db.Uuid
-  supplierName       String?   @map("supplier_name")
-  externalSource     String?   @map("external_source")
-  description        String?
-  notes              String?
-  sortOrder          Int       @default(0) @map("sort_order")
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  sourceReferenceId   String?   @map("source_reference_id") @db.Uuid
+  supplierName        String?   @map("supplier_name")
+  externalSource      String?   @map("external_source")
+  description         String?
+  notes               String?
+  sortOrder           Int       @default(0) @map("sort_order")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   version HaccpPlanVersion @relation(fields: [planVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
 
@@ -3624,21 +3638,21 @@ model HaccpProcessOutput {
 /// interno (`next_process_step`) referencia la etapa por `destination_process_step_id` (§D3) y se
 /// sincroniza con una conexión gráfica; uno externo usa `destination_external_text` (§D4).
 model HaccpProcessOutputDestination {
-  id                          String   @id @default(uuid()) @db.Uuid
-  organizationId              String   @map("organization_id") @db.Uuid
-  planVersionId               String   @map("plan_version_id") @db.Uuid
-  outputLogicalId             String   @map("output_logical_id") @db.Uuid
-  destinationLogicalId        String   @map("destination_logical_id") @db.Uuid
+  id                           String   @id @default(uuid()) @db.Uuid
+  organizationId               String   @map("organization_id") @db.Uuid
+  planVersionId                String   @map("plan_version_id") @db.Uuid
+  outputLogicalId              String   @map("output_logical_id") @db.Uuid
+  destinationLogicalId         String   @map("destination_logical_id") @db.Uuid
   /// destination_type: next_process_step|other_internal_process|storage|finished_goods|rework|
   /// external_sale|bulk_sale|supplier_return|external_processing|waste_disposal|
   /// nonconforming_area|customer|other
-  destinationType             String   @map("destination_type")
-  destinationProcessStepId    String?  @map("destination_process_step_id") @db.Uuid
-  destinationExternalText     String?  @map("destination_external_text")
-  destinationSourceReferenceId String? @map("destination_source_reference_id") @db.Uuid
-  label                       String?
-  sortOrder                   Int      @default(0) @map("sort_order")
-  createdAt                   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  destinationType              String   @map("destination_type")
+  destinationProcessStepId     String?  @map("destination_process_step_id") @db.Uuid
+  destinationExternalText      String?  @map("destination_external_text")
+  destinationSourceReferenceId String?  @map("destination_source_reference_id") @db.Uuid
+  label                        String?
+  sortOrder                    Int      @default(0) @map("sort_order")
+  createdAt                    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   output HaccpProcessOutput @relation(fields: [planVersionId, outputLogicalId], references: [planVersionId, outputLogicalId], onDelete: Cascade)
 

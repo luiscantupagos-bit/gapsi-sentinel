@@ -11,4 +11,5 @@ export * from './scoring';
 export * from './transitions';
 export * from './contracts';
 export * from './adapters';
+export * from './persistence';
 export * from './fixtures';
