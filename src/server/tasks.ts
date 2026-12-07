@@ -16,6 +16,8 @@ import { saveDocumentFile } from './document-storage';
 import { pendingReads } from './document-workflow';
 import {
   TASK_PRIORITIES,
+  TASK_PRIORITY_LABEL,
+  TASK_ORIGIN_LABEL,
   TASK_STATUS_LABEL,
   TASK_STATUSES,
   TASK_TYPES,
@@ -25,6 +27,8 @@ import {
   isTerminalTask,
   validateTaskTransition,
   type TaskStatus,
+  type TaskPriority,
+  type TaskOrigin,
 } from '@/features/tasks/task-state';
 import { assertDependencyAcyclic, type Edge } from '@/features/tasks/dependencies';
 
@@ -452,6 +456,8 @@ export async function listGlobalTasks(
 
   // Filtros transversales.
   if (filters.scope === 'mine') all = all.filter((i) => i.responsibleUserId === userId);
+  if (filters.responsibleUserId)
+    all = all.filter((i) => i.responsibleUserId === filters.responsibleUserId);
   if (filters.status) all = all.filter((i) => i.status === filters.status);
   if (filters.search?.trim() && aggFiltered.length) {
     const q = filters.search.toLowerCase();
@@ -489,6 +495,19 @@ export async function listGlobalTasks(
           i.status !== 'cancelled',
       );
       break;
+    case 'due_today':
+      all = all.filter(
+        (i) => i.targetDate === today() && i.status !== 'completed' && i.status !== 'cancelled',
+      );
+      break;
+    case 'high_priority':
+      all = all.filter(
+        (i) =>
+          (i.priority === 'high' || i.priority === 'urgent') &&
+          i.status !== 'completed' &&
+          i.status !== 'cancelled',
+      );
+      break;
   }
 
   // Orden: vencidas primero, luego por fecha objetivo, luego por folio.
@@ -515,6 +534,151 @@ export async function getTaskSummary(organizationId: string, userId: string) {
     mine: openItems.filter((i) => i.responsibleUserId === userId).length,
     blocked: all.filter((i) => i.status === 'blocked').length,
   };
+}
+
+// --- Landing / resumen (PLATFORM-UX-REDESIGN fase 3) -------------------------
+export interface TasksLandingBucket {
+  key: string;
+  label: string;
+  value: number;
+}
+export interface TasksLandingWorkload {
+  userId: string;
+  name: string;
+  value: number;
+}
+export interface TasksLandingRecent {
+  id: string;
+  folio: string;
+  title: string;
+  status: string;
+  updatedAt: string | null;
+}
+export interface TasksLanding {
+  summary: {
+    open: number;
+    overdue: number;
+    dueToday: number;
+    dueSoon: number;
+    highPriority: number;
+    blocked: number;
+    total: number;
+  };
+  /** % cerradas en tiempo — SOLO tareas nativas (closedAt ≤ targetDate). null si no hay base. */
+  onTime: { completed: number; onTime: number; rate: number | null };
+  /** Tareas recurrentes = originadas en un programa (sourceType program_activity). */
+  recurrentCount: number;
+  byStatus: TasksLandingBucket[];
+  byPriority: TasksLandingBucket[];
+  byOrigin: TasksLandingBucket[];
+  workload: TasksLandingWorkload[];
+  recent: TasksLandingRecent[];
+}
+
+/**
+ * Resumen de TAREAS para la landing «resumen primero» (PLATFORM-UX-REDESIGN fase 3). Reutiliza
+ * listGlobalTasks (una sola pasada) para los conteos/distribuciones/carga, y consulta la tabla
+ * nativa Task para «% cerradas en tiempo» (closedAt vs targetDate, sólo nativas) y la actividad
+ * reciente. Datos reales; sin inventar.
+ *
+ * DATA-GAP TASK-ORIGIN-TAXONOMY: el enum de origen no distingue HACCP ni Auditoría; las tareas de
+ * programa se derivan por sourceType='program_activity' (etiqueta «Programa»). El resto usa el
+ * enum real (Manual/Proyecto/CAPA/Análisis/Documento/AMEF/Otro).
+ */
+export async function getTasksLanding(
+  organizationId: string,
+  userId: string,
+): Promise<TasksLanding> {
+  const prisma = getPrisma();
+  const t = today();
+  const soon = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+
+  const [all, completedRows, recurrentCount, recentRows] = await Promise.all([
+    listGlobalTasks(organizationId, userId, {}),
+    prisma.task.findMany({
+      where: { organizationId, status: 'completed', targetDate: { not: null } },
+      select: { closedAt: true, targetDate: true },
+    }),
+    prisma.task.count({ where: { organizationId, sourceType: 'program_activity' } }),
+    prisma.task.findMany({
+      where: { organizationId },
+      orderBy: { updatedAt: 'desc' },
+      take: 6,
+      select: { id: true, folio: true, title: true, status: true, updatedAt: true },
+    }),
+  ]);
+
+  const openItems = all.filter((i) => i.status !== 'completed' && i.status !== 'cancelled');
+  const summary = {
+    open: openItems.length,
+    overdue: all.filter((i) => i.overdue).length,
+    dueToday: openItems.filter((i) => i.targetDate === t).length,
+    dueSoon: openItems.filter((i) => !!i.targetDate && i.targetDate >= t && i.targetDate <= soon)
+      .length,
+    highPriority: openItems.filter((i) => i.priority === 'high' || i.priority === 'urgent').length,
+    blocked: all.filter((i) => i.status === 'blocked').length,
+    total: all.length,
+  };
+
+  // % cerradas en tiempo (sólo nativas con fecha objetivo).
+  const onTimeCount = completedRows.filter((r) => {
+    if (!r.closedAt || !r.targetDate) return false;
+    return r.closedAt.toISOString().slice(0, 10) <= r.targetDate.toISOString().slice(0, 10);
+  }).length;
+  const onTime = {
+    completed: completedRows.length,
+    onTime: onTimeCount,
+    rate: completedRows.length > 0 ? Math.round((onTimeCount / completedRows.length) * 100) : null,
+  };
+
+  // Distribuciones.
+  const bucket = (rows: string[], label: (k: string) => string): TasksLandingBucket[] => {
+    const m = new Map<string, number>();
+    for (const k of rows) m.set(k, (m.get(k) ?? 0) + 1);
+    return [...m.entries()]
+      .map(([key, value]) => ({ key, label: label(key), value }))
+      .sort((a, b) => b.value - a.value);
+  };
+  const byStatus = bucket(
+    all.map((i) => i.status),
+    (k) => TASK_STATUS_LABEL[k as TaskStatus] ?? k,
+  );
+  const byPriority = bucket(
+    all.map((i) => i.priority ?? 'normal'),
+    (k) => TASK_PRIORITY_LABEL[k as TaskPriority] ?? k,
+  );
+  // Origen con derivación real: programa si viene de program_activity, si no el enum de origen.
+  const originKey = (i: GlobalTaskItem) =>
+    i.sourceType === 'program_activity' ? 'program' : i.origin;
+  const byOrigin = bucket(all.map(originKey), (k) =>
+    k === 'program' ? 'Programa' : (TASK_ORIGIN_LABEL[k as TaskOrigin] ?? k),
+  );
+
+  // Carga por responsable (tareas abiertas).
+  const loadMap = new Map<string, { name: string; value: number }>();
+  for (const i of openItems) {
+    if (!i.responsibleUserId) continue;
+    const cur = loadMap.get(i.responsibleUserId) ?? {
+      name: i.responsibleName ?? 'Sin nombre',
+      value: 0,
+    };
+    cur.value += 1;
+    loadMap.set(i.responsibleUserId, cur);
+  }
+  const workload: TasksLandingWorkload[] = [...loadMap.entries()]
+    .map(([userId2, v]) => ({ userId: userId2, name: v.name, value: v.value }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 6);
+
+  const recent: TasksLandingRecent[] = recentRows.map((r) => ({
+    id: r.id,
+    folio: r.folio,
+    title: r.title,
+    status: r.status,
+    updatedAt: isoDate(r.updatedAt),
+  }));
+
+  return { summary, onTime, recurrentCount, byStatus, byPriority, byOrigin, workload, recent };
 }
 
 // --- Detalle -----------------------------------------------------------------

@@ -163,6 +163,94 @@ export function DistributionBar({ segments }: { segments: DistributionSegment[] 
   );
 }
 
+// --- ProgressMeter -----------------------------------------------------------
+/**
+ * Medidor de avance/readiness en porcentaje (0-100) con etiqueta y detalle opcional. El color
+ * refuerza el nivel pero el valor numérico SIEMPRE se muestra (no sólo color). Determinista.
+ */
+export function ProgressMeter({
+  label,
+  value,
+  detail,
+  tone,
+}: {
+  label: string;
+  value: number;
+  detail?: ReactNode;
+  tone?: UiTone;
+}) {
+  const pct = Math.max(0, Math.min(100, Math.round(value)));
+  const resolved: UiTone = tone ?? (pct >= 80 ? 'success' : pct >= 50 ? 'warning' : 'danger');
+  return (
+    <div className="ui-meter">
+      <div className="ui-meter__head">
+        <span className="ui-meter__label">{label}</span>
+        <span className="ui-meter__pct">{pct}%</span>
+      </div>
+      <div
+        className="ui-meter__track"
+        role="progressbar"
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={label}
+      >
+        <span
+          className={`ui-meter__fill ui-meter__fill--${resolved}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      {detail ? <span className="ui-meter__detail">{detail}</span> : null}
+    </div>
+  );
+}
+
+// --- RankedBars --------------------------------------------------------------
+export interface RankedBarItem {
+  key: string;
+  label: string;
+  value: number;
+  href?: string;
+  tone?: UiTone;
+}
+/**
+ * Lista ordenada con barra proporcional al máximo (p. ej. «responsables con mayor carga»). Datos
+ * reales; muestra el valor numérico. Cada fila puede ser clickeable hacia una vista filtrada.
+ */
+export function RankedBars({ items, emptyLabel }: { items: RankedBarItem[]; emptyLabel: string }) {
+  if (!items.length) return <EmptyState title={emptyLabel} />;
+  const max = Math.max(...items.map((i) => i.value), 1);
+  return (
+    <ul className="ui-ranked">
+      {items.map((i) => {
+        const body = (
+          <>
+            <span className="ui-ranked__label">{i.label}</span>
+            <span className="ui-ranked__track">
+              <span
+                className={`ui-ranked__fill ui-ranked__fill--${i.tone ?? 'info'}`}
+                style={{ width: `${(i.value / max) * 100}%` }}
+              />
+            </span>
+            <span className="ui-ranked__value">{i.value}</span>
+          </>
+        );
+        return (
+          <li key={i.key} className="ui-ranked__item">
+            {i.href ? (
+              <Link href={i.href} className="ui-ranked__row">
+                {body}
+              </Link>
+            ) : (
+              <span className="ui-ranked__row">{body}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 // --- EmptyState --------------------------------------------------------------
 /** Estado vacío explicativo (nunca «—»). */
 export function EmptyState({ title, hint }: { title: string; hint?: string }) {

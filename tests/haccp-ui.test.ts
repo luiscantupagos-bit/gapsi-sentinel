@@ -11,6 +11,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
 
 const index = read('../src/app/dashboard/haccp/page.tsx');
+// PLATFORM-UX-REDESIGN fase 3: la tabla de planes es ahora SEGUNDA capa (/haccp/list); la landing
+// (/haccp) resume estado metodológico, controles y verificaciones.
+const listPage = read('../src/app/dashboard/haccp/list/page.tsx');
 const wizard = read('../src/app/dashboard/haccp/new/NewPlanForm.tsx');
 const workspace = read('../src/app/dashboard/haccp/[planId]/_components/HaccpWorkspace.tsx');
 
@@ -22,12 +25,16 @@ describe('§1 navegación', () => {
 });
 
 describe('§31 índice', () => {
-  it('lista planes con CTA «Nuevo Plan HACCP» y columnas clave', () => {
+  it('la landing conserva el CTA «Nuevo Plan HACCP» y enlaza al listado', () => {
     expect(index).toContain('Nuevo Plan HACCP');
-    expect(index).toContain('Versión vigente');
-    expect(index).toContain('Estado');
-    expect(index).toContain('Responsable');
+    expect(index).toContain('/dashboard/haccp/list');
     expect(index).toContain('HACCP_PLAN_STATUS_LABEL');
+  });
+  it('el listado (segunda capa) tiene las columnas clave y el estado', () => {
+    expect(listPage).toContain('Versión vigente');
+    expect(listPage).toContain('Estado');
+    expect(listPage).toContain('Responsable');
+    expect(listPage).toContain('HACCP_PLAN_STATUS_LABEL');
   });
 });
 

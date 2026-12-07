@@ -1404,6 +1404,7 @@ export async function getCapaDashboard(organizationId: string) {
     recent: recent.map((h) => ({
       id: String(h.id),
       event: h.event,
+      capaId: h.capaId,
       folio: folioByCapa.get(h.capaId) ?? '—',
       detail: h.detail,
       at: h.createdAt.toISOString().slice(0, 10),
@@ -1422,5 +1423,113 @@ export async function getCapaDashboard(organizationId: string) {
       description: a.description,
       daysOverdue: daysAgo(a.dueDate),
     })),
+  };
+}
+
+// --- Landing / resumen (PLATFORM-UX-REDESIGN fase 3) -------------------------
+export interface CapaLandingBucket {
+  key: string;
+  value: number;
+}
+export interface CapaLandingResponsible {
+  userId: string;
+  name: string;
+  value: number;
+}
+export interface CapaLanding {
+  /** CAPA cerradas cuyo closedAt cae en el mes calendario actual. */
+  closedThisMonth: number;
+  /** Eficacia verificada: CAPA con al menos una verificación «Eficaz» / CAPA con verificaciones. */
+  efficacy: { effective: number; reviewed: number; rate: number | null };
+  /** Tiempo promedio de cierre en días (closedAt − detectedAt||createdAt) sobre CAPA cerradas. */
+  avgCloseDays: number | null;
+  /** Recurrencia: CAPA reabiertas (reopenCount > 0). Proxy real; no hay FK de recurrencia. */
+  recurrenceCount: number;
+  /** Distribución por origen (sourceType) de todas las CAPA no eliminadas. */
+  bySource: CapaLandingBucket[];
+  /** Responsables con mayor carga de CAPA ABIERTAS (top 6). */
+  responsibleLoad: CapaLandingResponsible[];
+}
+
+/**
+ * Resumen de CAPA para la landing «resumen primero» (PLATFORM-UX-REDESIGN fase 3). Sólo lectura;
+ * no altera la lógica CAPA. Complementa getCapaAlerts/getCapaDashboard con métricas de gestión:
+ * cerradas este mes, eficacia verificada, tiempo promedio de cierre, recurrencia, distribución por
+ * origen y responsables con mayor carga. Datos reales; sin inventar.
+ */
+export async function getCapaLanding(organizationId: string): Promise<CapaLanding> {
+  const prisma = getPrisma();
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const openFilter = { notIn: ['closed', 'cancelled'] };
+
+  const [closedThisMonth, closedRows, effectiveGroups, reviewedGroups, bySourceRows, openCapas] =
+    await Promise.all([
+      prisma.capa.count({
+        where: { organizationId, deletedAt: null, status: 'closed', closedAt: { gte: monthStart } },
+      }),
+      prisma.capa.findMany({
+        where: { organizationId, deletedAt: null, status: 'closed', closedAt: { not: null } },
+        select: { closedAt: true, detectedAt: true, createdAt: true },
+      }),
+      prisma.capaEffectivenessReview.groupBy({
+        by: ['capaId'],
+        where: { organizationId, conclusion: 'effective' },
+      }),
+      prisma.capaEffectivenessReview.groupBy({
+        by: ['capaId'],
+        where: { organizationId },
+      }),
+      prisma.capa.groupBy({
+        by: ['sourceType'],
+        where: { organizationId, deletedAt: null },
+        _count: true,
+      }),
+      prisma.capa.findMany({
+        where: { organizationId, deletedAt: null, status: openFilter },
+        select: { responsibleUserId: true, reopenCount: true },
+      }),
+    ]);
+
+  // Tiempo promedio de cierre (días).
+  const spans = closedRows
+    .map((c) => {
+      const end = c.closedAt?.getTime() ?? null;
+      const start = (c.detectedAt ?? c.createdAt).getTime();
+      return end != null ? Math.max(0, Math.round((end - start) / 86_400_000)) : null;
+    })
+    .filter((x): x is number => x != null);
+  const avgCloseDays =
+    spans.length > 0 ? Math.round(spans.reduce((a, b) => a + b, 0) / spans.length) : null;
+
+  // Recurrencia: CAPA abiertas reabiertas al menos una vez.
+  const recurrenceCount = openCapas.filter((c) => (c.reopenCount ?? 0) > 0).length;
+
+  // Carga por responsable (CAPA abiertas).
+  const loadMap = new Map<string, number>();
+  for (const c of openCapas) {
+    if (!c.responsibleUserId) continue;
+    loadMap.set(c.responsibleUserId, (loadMap.get(c.responsibleUserId) ?? 0) + 1);
+  }
+  const names = await memberDirectory(organizationId);
+  const responsibleLoad: CapaLandingResponsible[] = [...loadMap.entries()]
+    .map(([userId, value]) => ({ userId, name: names.get(userId) ?? 'Sin nombre', value }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 6);
+
+  const effective = effectiveGroups.length;
+  const reviewed = reviewedGroups.length;
+
+  return {
+    closedThisMonth,
+    efficacy: {
+      effective,
+      reviewed,
+      rate: reviewed > 0 ? Math.round((effective / reviewed) * 100) : null,
+    },
+    avgCloseDays,
+    recurrenceCount,
+    bySource: bySourceRows.map((r) => ({ key: r.sourceType, value: r._count })),
+    responsibleLoad,
   };
 }

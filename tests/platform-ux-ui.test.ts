@@ -75,7 +75,10 @@ describe('B. Shell — navegación reagrupada a rutas reales', () => {
 
 describe('C. Dashboard — clickability a listas filtradas reales', () => {
   it('KpiTiles navegan a filtros válidos', () => {
-    expect(dashboard).toContain('/dashboard/tasks?tab=overdue');
+    // PLATFORM-UX-REDESIGN fase 3: Tareas usa la SEGUNDA capa /list, que SÍ aplica ?tab=
+    // (la landing resumen-primero ignora el parámetro), igual que Documentos → master.
+    expect(dashboard).toContain('/dashboard/tasks/list?tab=overdue');
+    expect(dashboard).not.toContain('/dashboard/tasks?tab=overdue');
     expect(dashboard).toContain('/dashboard/audits?status=follow_up');
     expect(dashboard).toContain('/dashboard/diagnostics?status=in_progress');
   });

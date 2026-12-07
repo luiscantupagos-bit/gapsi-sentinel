@@ -33,7 +33,8 @@ describe('Dashboard Ejecutivo (CORE-ALIGN-002)', () => {
   it('los seis KPI apuntan a rutas reales', () => {
     const hrefs = [
       '/dashboard/diagnostics?status=in_progress',
-      '/dashboard/tasks?tab=overdue',
+      // PLATFORM-UX-REDESIGN fase 3: el KPI de tareas vencidas abre la SEGUNDA capa ya filtrada.
+      '/dashboard/tasks/list?tab=overdue',
       '/dashboard/capa',
       '/dashboard/audits',
       '/dashboard/documents',

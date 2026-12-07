@@ -1,196 +1,279 @@
 import Link from 'next/link';
 import { requireServerSession } from '@/server/session';
-import { listCapas, listMembers, getCreateOptions } from '@/server/capa';
+import { getCapaAlerts, getCapaDashboard, getCapaLanding } from '@/server/capa';
 import {
-  CAPA_PRIORITY_LABEL,
-  CAPA_SEVERITY_LABEL,
-  CAPA_SOURCE_TYPE_LABEL,
-  CAPA_STATUSES,
   CAPA_STATUS_LABEL,
-  CAPA_SEVERITIES,
-  CAPA_PRIORITIES,
-  CAPA_SOURCE_TYPES,
-  type CapaPriority,
-  type CapaSeverity,
-  type CapaSourceType,
+  CAPA_SOURCE_TYPE_LABEL,
   type CapaStatus,
+  type CapaSourceType,
 } from '@/features/capa/capa-state';
+import { PageHeader } from '../_components/ui';
+import {
+  MetricCard,
+  AlertList,
+  DistributionBar,
+  RankedBars,
+  RelatedEntityLink,
+  EmptyState,
+  type AlertItem,
+  type UiTone,
+  type DistributionSegment,
+  type RankedBarItem,
+} from '../_components/ui-kit';
 
-interface SP {
-  q?: string;
-  site?: string;
-  responsible?: string;
-  status?: string;
-  priority?: string;
-  severity?: string;
-  type?: string;
-  overdue?: string;
-}
+/** Tono por etapa del flujo CAPA (el estado ES la etapa; D0-D8 es una lente de reporte, no dato). */
+const STATUS_TONE: Record<string, UiTone> = {
+  draft: 'neutral',
+  reported: 'info',
+  containment: 'warning',
+  under_investigation: 'info',
+  action_plan: 'info',
+  in_implementation: 'warning',
+  effectiveness_review: 'info',
+  closed: 'success',
+  cancelled: 'neutral',
+};
 
-export default async function CapaListPage({ searchParams }: { searchParams: Promise<SP> }) {
+/** Etiqueta en español de los eventos del historial CAPA (actividad reciente). */
+const EVENT_LABEL: Record<string, string> = {
+  created: 'CAPA creada',
+  reported: 'Reportada',
+  responsible_assigned: 'Responsable asignado',
+  status_changed: 'Cambio de estado',
+  containment_added: 'Contención registrada',
+  investigation_updated: 'Investigación actualizada',
+  root_cause_concluded: 'Causa raíz concluida',
+  action_created: 'Acción creada',
+  action_updated: 'Acción actualizada',
+  evidence_added: 'Evidencia agregada',
+  effectiveness_evaluated: 'Eficacia evaluada',
+  closed: 'Cerrada',
+  reopened: 'Reabierta',
+  cancelled: 'Cancelada',
+};
+
+export default async function CapaLandingPage() {
   const session = await requireServerSession();
-  const sp = await searchParams;
-  const [rows, members, options] = await Promise.all([
-    listCapas(session.organizationId, {
-      search: sp.q,
-      siteId: sp.site,
-      responsibleUserId: sp.responsible,
-      status: sp.status,
-      priority: sp.priority,
-      severity: sp.severity,
-      sourceType: sp.type,
-      overdue: sp.overdue === '1',
-    }),
-    listMembers(session.organizationId),
-    getCreateOptions(session.organizationId),
+  const [alerts, dash, landing] = await Promise.all([
+    getCapaAlerts(session.organizationId),
+    getCapaDashboard(session.organizationId),
+    getCapaLanding(session.organizationId),
   ]);
+
+  const metrics: { label: string; value: React.ReactNode; href?: string; tone?: UiTone }[] = [
+    { label: 'Abiertas', value: alerts.open, href: '/dashboard/capa/list' },
+    {
+      label: 'Vencidas',
+      value: alerts.overdue,
+      href: '/dashboard/capa/list?overdue=1',
+      tone: alerts.overdue > 0 ? 'danger' : undefined,
+    },
+    { label: 'Cerradas este mes', value: landing.closedThisMonth, tone: 'success' },
+    {
+      label: 'Eficacia verificada',
+      value:
+        landing.efficacy.rate != null ? (
+          `${landing.efficacy.rate}%`
+        ) : (
+          <span className="muted">Sin verificaciones</span>
+        ),
+      tone: landing.efficacy.rate != null && landing.efficacy.rate >= 80 ? 'success' : undefined,
+    },
+    {
+      label: 'Tiempo prom. de cierre',
+      value:
+        landing.avgCloseDays != null ? (
+          `${landing.avgCloseDays} días`
+        ) : (
+          <span className="muted">Sin cierres</span>
+        ),
+    },
+    {
+      label: 'Recurrencia (reabiertas)',
+      value: landing.recurrenceCount,
+      tone: landing.recurrenceCount > 0 ? 'warning' : undefined,
+    },
+  ];
+
+  const alertItems: AlertItem[] = [
+    ...(alerts.overdue > 0
+      ? [
+          {
+            id: 'overdue',
+            tone: 'danger' as UiTone,
+            title: 'CAPA con fecha objetivo vencida',
+            detail: 'Requieren atención inmediata',
+            href: '/dashboard/capa/list?overdue=1',
+            meta: String(alerts.overdue),
+          },
+        ]
+      : []),
+    ...(dash.actionsOverdue > 0
+      ? [
+          {
+            id: 'actions',
+            tone: 'warning' as UiTone,
+            title: 'Acciones del plan vencidas',
+            detail: 'Acciones correctivas fuera de fecha',
+            meta: String(dash.actionsOverdue),
+          },
+        ]
+      : []),
+    ...(alerts.pendingVerifications > 0
+      ? [
+          {
+            id: 'verif',
+            tone: 'info' as UiTone,
+            title: 'Verificación de eficacia pendiente',
+            detail: 'CAPA esperando verificación',
+            href: '/dashboard/capa/list?status=effectiveness_review',
+            meta: String(alerts.pendingVerifications),
+          },
+        ]
+      : []),
+    ...(alerts.critical > 0
+      ? [
+          {
+            id: 'critical',
+            tone: 'danger' as UiTone,
+            title: 'CAPA críticas abiertas',
+            detail: 'Severidad crítica sin cerrar',
+            meta: String(alerts.critical),
+          },
+        ]
+      : []),
+  ];
+
+  const byStage: DistributionSegment[] = dash.byStatus
+    .filter((s) => s.count > 0)
+    .map((s) => ({
+      key: s.key,
+      label: CAPA_STATUS_LABEL[s.key as CapaStatus] ?? s.key,
+      value: s.count,
+      tone: STATUS_TONE[s.key] ?? 'neutral',
+    }));
+
+  const bySource: DistributionSegment[] = landing.bySource
+    .filter((s) => s.value > 0)
+    .map((s, i) => ({
+      key: s.key,
+      label: CAPA_SOURCE_TYPE_LABEL[s.key as CapaSourceType] ?? s.key,
+      value: s.value,
+      tone: (['info', 'success', 'warning', 'neutral', 'danger'] as UiTone[])[i % 5] as UiTone,
+    }));
+
+  const load: RankedBarItem[] = landing.responsibleLoad.map((r) => ({
+    key: r.userId,
+    label: r.name,
+    value: r.value,
+    href: `/dashboard/capa/list?responsible=${r.userId}`,
+    tone: 'info',
+  }));
 
   return (
     <main className="container">
-      <div className="page-head">
-        <div>
-          <h1>Acciones correctivas (CAPA)</h1>
-          <p className="muted page-head__sub">
-            Gestiona el ciclo completo de acciones correctivas y preventivas
-          </p>
-        </div>
-        <Link className="button" href="/dashboard/capa/new">
-          Nueva CAPA
-        </Link>
+      <PageHeader
+        title="Acciones correctivas (CAPA)"
+        subtitle="Gestión del ciclo CAPA: contención, causa raíz, implementación y eficacia"
+        actions={
+          <div className="page-head__actions">
+            <Link className="button button--ghost" href="/dashboard/capa/analysis">
+              Análisis de causa
+            </Link>
+            <Link className="button button--ghost" href="/dashboard/capa/tasks">
+              Bandeja
+            </Link>
+            <Link className="button button--ghost" href="/dashboard/capa/list">
+              Listado
+            </Link>
+            <Link className="button button--primary" href="/dashboard/capa/new">
+              Nueva CAPA
+            </Link>
+          </div>
+        }
+      />
+
+      <div className="ui-metric-grid">
+        {metrics.map((m) => (
+          <MetricCard key={m.label} href={m.href} label={m.label} value={m.value} tone={m.tone} />
+        ))}
       </div>
-      <p>
-        <Link href="/dashboard/capa/tasks">Ver bandeja de tareas →</Link>
-      </p>
 
-      <form className="filters" method="get">
-        <input type="search" name="q" placeholder="Folio o título" defaultValue={sp.q ?? ''} />
-        <select name="status" defaultValue={sp.status ?? ''}>
-          <option value="">Todos los estados</option>
-          {CAPA_STATUSES.map((x) => (
-            <option key={x} value={x}>
-              {CAPA_STATUS_LABEL[x]}
-            </option>
-          ))}
-        </select>
-        <select name="severity" defaultValue={sp.severity ?? ''}>
-          <option value="">Toda severidad</option>
-          {CAPA_SEVERITIES.map((x) => (
-            <option key={x} value={x}>
-              {CAPA_SEVERITY_LABEL[x]}
-            </option>
-          ))}
-        </select>
-        <select name="priority" defaultValue={sp.priority ?? ''}>
-          <option value="">Toda prioridad</option>
-          {CAPA_PRIORITIES.map((x) => (
-            <option key={x} value={x}>
-              {CAPA_PRIORITY_LABEL[x]}
-            </option>
-          ))}
-        </select>
-        <select name="type" defaultValue={sp.type ?? ''}>
-          <option value="">Todo tipo</option>
-          {CAPA_SOURCE_TYPES.map((x) => (
-            <option key={x} value={x}>
-              {CAPA_SOURCE_TYPE_LABEL[x]}
-            </option>
-          ))}
-        </select>
-        <select name="site" defaultValue={sp.site ?? ''}>
-          <option value="">Todos los sitios</option>
-          {options.sites.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.name}
-            </option>
-          ))}
-        </select>
-        <select name="responsible" defaultValue={sp.responsible ?? ''}>
-          <option value="">Todo responsable</option>
-          {members.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
-        <label className="props-check">
-          <input type="checkbox" name="overdue" value="1" defaultChecked={sp.overdue === '1'} />{' '}
-          Solo vencidas
-        </label>
-        <button className="button button--ghost" type="submit">
-          Aplicar
-        </button>
-      </form>
+      <div className="landing-grid">
+        <section className="ui-card landing-panel">
+          <h2 className="landing-panel__title">Requiere atención</h2>
+          <AlertList items={alertItems} emptyLabel="Sin pendientes CAPA. Todo al día." />
+        </section>
 
-      {rows.length === 0 ? (
-        <p className="empty-state">No hay CAPA que coincidan con los filtros.</p>
-      ) : (
-        <div className="table-wrap">
-          <table className="tbl-linkable">
-            <thead>
-              <tr>
-                <th>Folio</th>
-                <th>Título</th>
-                <th>Tipo</th>
-                <th>Sitio</th>
-                <th>Severidad</th>
-                <th>Prioridad</th>
-                <th>Estado</th>
-                <th>Responsable</th>
-                <th>Fecha objetivo</th>
-                <th>Vencimiento</th>
-                <th>Avance</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((c) => (
-                <tr key={c.id}>
-                  <td>
-                    <Link href={`/dashboard/capa/${c.id}`}>{c.folio}</Link>
-                  </td>
-                  <td>
-                    <Link className="tbl-title" href={`/dashboard/capa/${c.id}`}>
-                      {c.title}
-                    </Link>
-                  </td>
-                  <td>{CAPA_SOURCE_TYPE_LABEL[c.sourceType as CapaSourceType] ?? c.sourceType}</td>
-                  <td>{c.siteName ?? '—'}</td>
-                  <td>
-                    <span className={`badge badge--sev-${c.severity}`}>
-                      {CAPA_SEVERITY_LABEL[c.severity as CapaSeverity] ?? c.severity}
-                    </span>
-                  </td>
-                  <td>{CAPA_PRIORITY_LABEL[c.priority as CapaPriority] ?? c.priority}</td>
-                  <td>
-                    <span className={`badge badge--capa-${c.status}`}>
-                      {CAPA_STATUS_LABEL[c.status as CapaStatus] ?? c.status}
-                    </span>
-                  </td>
-                  <td>{c.responsibleName ?? '—'}</td>
-                  <td>{c.targetDate ?? '—'}</td>
-                  <td>
-                    {c.daysRemaining === null ? (
-                      '—'
-                    ) : c.overdue ? (
-                      <span className="badge badge--critical">
-                        Vencida {Math.abs(c.daysRemaining)}d
-                      </span>
-                    ) : (
-                      `${c.daysRemaining}d`
-                    )}
-                  </td>
-                  <td>{c.progress}%</td>
-                  <td>
-                    <Link className="button button--ghost" href={`/dashboard/capa/${c.id}`}>
-                      Ver
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <section className="ui-card landing-panel">
+          <h2 className="landing-panel__title">Implementación y eficacia</h2>
+          <p className="landing-panel__hint">
+            El cierre de acciones (implementación) es distinto de la verificación de eficacia.
+          </p>
+          <div className="landing-metricrow">
+            <div>
+              <span className="landing-metricrow__value">{dash.actionsCompleted}</span>
+              <span className="landing-metricrow__label">Acciones completadas</span>
+            </div>
+            <div>
+              <span className="landing-metricrow__value">
+                {landing.efficacy.effective}
+                <span className="muted"> / {landing.efficacy.reviewed}</span>
+              </span>
+              <span className="landing-metricrow__label">Eficacia: eficaces / verificadas</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div className="landing-grid">
+        <section className="ui-card landing-panel">
+          <h2 className="landing-panel__title">Distribución por etapa</h2>
+          <DistributionBar segments={byStage} />
+        </section>
+        <section className="ui-card landing-panel">
+          <h2 className="landing-panel__title">Distribución por origen</h2>
+          <DistributionBar segments={bySource} />
+        </section>
+      </div>
+
+      <section className="landing-section">
+        <div className="landing-section__head">
+          <h2>Responsables con mayor carga</h2>
+          <Link className="button button--ghost" href="/dashboard/capa/list">
+            Ver listado
+          </Link>
         </div>
-      )}
+        <RankedBars items={load} emptyLabel="Sin CAPA abiertas asignadas." />
+      </section>
+
+      <section className="landing-section">
+        <div className="landing-section__head">
+          <h2>Actividad reciente</h2>
+          <Link className="button button--ghost" href="/dashboard/capa/list">
+            Ver todo
+          </Link>
+        </div>
+        {dash.recent.length === 0 ? (
+          <EmptyState title="Aún no hay actividad CAPA." />
+        ) : (
+          <ul className="landing-activity">
+            {dash.recent.map((h) => (
+              <li key={h.id} className="landing-activity__item">
+                <RelatedEntityLink
+                  href={`/dashboard/capa/${h.capaId}`}
+                  code={h.folio}
+                  label={EVENT_LABEL[h.event] ?? h.event}
+                />
+                <span className="landing-activity__right">
+                  {h.detail ? <span className="muted">{h.detail}</span> : null}
+                  <span className="landing-activity__date">{h.at}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </main>
   );
 }
