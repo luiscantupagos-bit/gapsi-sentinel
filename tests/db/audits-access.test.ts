@@ -144,8 +144,9 @@ describe.skipIf(!hasDb)('Auditorías — hallazgos, CAPA y tareas', () => {
     expect(after.relations.some((r) => r.relationType === 'capa' && r.href?.includes(capaId))).toBe(
       true,
     );
-    // Doble conversión rechazada.
-    await expect(convertFindingToCapa(fx.orgId, fx.userId, findingId)).rejects.toBeTruthy();
+    // Doble conversión idempotente: devuelve la MISMA CAPA (AUDIT-003 §10.1).
+    const capaIdAgain = await convertFindingToCapa(fx.orgId, fx.userId, findingId);
+    expect(capaIdAgain).toBe(capaId);
 
     const taskId = await createFindingTask(fx.orgId, fx.userId, findingId, {});
     const task = await db().task.findFirst({ where: { id: taskId, organizationId: fx.orgId } });
