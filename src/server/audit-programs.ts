@@ -7,6 +7,7 @@ import { getPrisma, withOrgContext } from './db';
 import {
   PROGRAM_FREQUENCIES,
   assertProgramTransition,
+  isItemOverdue,
   isProgramReopen,
   isTerminalProgram,
   validateProgramTransition,
@@ -380,6 +381,156 @@ export async function addProgramItem(
     });
     return item.id;
   });
+}
+
+// --- Landing / resumen (PLATFORM-UX-REDESIGN fase 2) -------------------------
+export interface ProgramsLandingItemStatus {
+  status: string;
+  value: number;
+}
+export interface ProgramsLandingPerformance {
+  id: string;
+  folio: string;
+  name: string;
+  status: string;
+  total: number;
+  executed: number;
+  overdue: number;
+  compliance: number | null;
+}
+export interface ProgramsLandingUpcoming {
+  id: string;
+  title: string;
+  plannedDate: string | null;
+  status: string;
+  programId: string;
+  programFolio: string;
+  auditId: string | null;
+}
+export interface ProgramsLanding {
+  summary: {
+    totalPrograms: number;
+    activePrograms: number;
+    draftPrograms: number;
+    completedPrograms: number;
+    occurrencesThisMonth: number;
+    executed: number;
+    overdue: number;
+    upcoming: number;
+    totalItems: number;
+    compliance: number | null;
+  };
+  byStatus: ProgramsLandingItemStatus[];
+  perProgram: ProgramsLandingPerformance[];
+  upcomingItems: ProgramsLandingUpcoming[];
+}
+
+/**
+ * Resumen de PROGRAMAS de auditoría como PRIMERA CAPA de la landing: programas activos,
+ * ocurrencias del mes, cumplimiento (ejecutadas/planeadas), vencidas, próximas y desempeño por
+ * programa (datos reales). La tabla completa queda como SEGUNDA CAPA. Cross-nav: ocurrencia →
+ * auditoría (si existe), programa → detalle del programa.
+ */
+export async function getProgramsLanding(organizationId: string): Promise<ProgramsLanding> {
+  const prisma = getPrisma();
+  const [programs, items] = await Promise.all([
+    prisma.auditProgram.findMany({
+      where: { organizationId },
+      select: { id: true, folio: true, name: true, status: true, year: true },
+      orderBy: [{ year: 'desc' }, { folio: 'desc' }],
+    }),
+    prisma.auditProgramItem.findMany({
+      where: { organizationId },
+      select: {
+        id: true,
+        programId: true,
+        title: true,
+        plannedDate: true,
+        status: true,
+        auditId: true,
+      },
+    }),
+  ]);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+  const countStatus = (s: string) => items.filter((i) => i.status === s).length;
+  const nonCancelled = items.filter((i) => i.status !== 'cancelled');
+  const executed = countStatus('executed');
+  const overdue = items.filter((i) =>
+    isItemOverdue(i.status, isoDate(i.plannedDate), today),
+  ).length;
+  const upcoming = items.filter((i) => {
+    const d = isoDate(i.plannedDate);
+    return (
+      d != null &&
+      d >= today &&
+      (i.status === 'planned' || i.status === 'scheduled' || i.status === 'rescheduled')
+    );
+  }).length;
+
+  const summary = {
+    totalPrograms: programs.length,
+    activePrograms: programs.filter((p) => p.status === 'active').length,
+    draftPrograms: programs.filter((p) => p.status === 'draft').length,
+    completedPrograms: programs.filter((p) => p.status === 'completed').length,
+    occurrencesThisMonth: items.filter((i) => (isoDate(i.plannedDate) ?? '').startsWith(ym)).length,
+    executed,
+    overdue,
+    upcoming,
+    totalItems: nonCancelled.length,
+    compliance: nonCancelled.length > 0 ? Math.round((executed / nonCancelled.length) * 100) : null,
+  };
+
+  const byStatus: ProgramsLandingItemStatus[] = [
+    'planned',
+    'scheduled',
+    'executed',
+    'overdue',
+    'rescheduled',
+    'cancelled',
+  ].map((status) => ({ status, value: countStatus(status) }));
+
+  const perProgram: ProgramsLandingPerformance[] = programs.map((p) => {
+    const own = items.filter((i) => i.programId === p.id);
+    const ownActive = own.filter((i) => i.status !== 'cancelled');
+    const ownExecuted = own.filter((i) => i.status === 'executed').length;
+    const ownOverdue = own.filter((i) =>
+      isItemOverdue(i.status, isoDate(i.plannedDate), today),
+    ).length;
+    return {
+      id: p.id,
+      folio: p.folio,
+      name: p.name,
+      status: p.status,
+      total: own.length,
+      executed: ownExecuted,
+      overdue: ownOverdue,
+      compliance: ownActive.length > 0 ? Math.round((ownExecuted / ownActive.length) * 100) : null,
+    };
+  });
+
+  const programFolio = new Map(programs.map((p) => [p.id, p.folio]));
+  const upcomingItems: ProgramsLandingUpcoming[] = items
+    .filter((i) => {
+      const d = isoDate(i.plannedDate);
+      return d != null && d >= today && i.status !== 'executed' && i.status !== 'cancelled';
+    })
+    .sort((a, b) => (isoDate(a.plannedDate) ?? '').localeCompare(isoDate(b.plannedDate) ?? ''))
+    .slice(0, 6)
+    .map((i) => ({
+      id: i.id,
+      title: i.title,
+      plannedDate: isoDate(i.plannedDate),
+      status: i.status,
+      programId: i.programId,
+      programFolio: programFolio.get(i.programId) ?? '',
+      auditId: i.auditId,
+    }));
+
+  return { summary, byStatus, perProgram, upcomingItems };
 }
 
 /** Programas activos con auditorías planeadas (para calendario/dashboard). */

@@ -23,6 +23,8 @@ import {
   canTransition,
   formatRecordNumber,
   isRecordEditable,
+  sourceGroupOf,
+  RECORD_SOURCE_GROUP_LABEL,
   RECORD_SOURCE_TYPES,
   type RecordStatus,
 } from '@/features/records/record-state';
@@ -380,6 +382,132 @@ export async function getRecords(
     createdAt: r.createdAt.toISOString().slice(0, 10),
     submittedAt: r.submittedAt ? r.submittedAt.toISOString().slice(0, 10) : null,
   }));
+}
+
+// --- Landing / resumen (PLATFORM-UX-REDESIGN fase 2) -------------------------
+export interface RecordsLandingSource {
+  group: string;
+  label: string;
+  value: number;
+}
+export interface RecordsLandingStatus {
+  status: string;
+  value: number;
+}
+export interface RecordsLandingRecent {
+  id: string;
+  recordNumber: string;
+  formCode: string;
+  formTitle: string;
+  status: string;
+  updatedAt: string | null;
+}
+export interface RecordsLanding {
+  summary: {
+    total: number;
+    thisMonth: number;
+    draft: number;
+    inProgress: number;
+    submitted: number;
+    reviewed: number;
+    closed: number;
+    cancelled: number;
+    /** % de registros que alcanzaron al menos «enviado» (completados). null si no hay registros. */
+    completeness: number | null;
+  };
+  /** Archivos de evidencia vinculados a registros (entity_type = record). */
+  evidenceCount: number;
+  bySource: RecordsLandingSource[];
+  byStatus: RecordsLandingStatus[];
+  recent: RecordsLandingRecent[];
+}
+
+/**
+ * Resumen de REGISTROS como PRIMERA CAPA de la landing: volumen del mes, completitud,
+ * distribución por estado y por origen (datos reales), evidencias vinculadas y actividad
+ * reciente. El listado tabular queda como SEGUNDA CAPA (/dashboard/records/list).
+ *
+ * DATA-GAP RECORDS-ONTIME-METRIC: «a tiempo» no es computable — `record_instances` no tiene
+ * fecha compromiso/vencimiento; se reporta «No configurado» en la UI, sin inventar el dato.
+ */
+export async function getRecordsLanding(organizationId: string): Promise<RecordsLanding> {
+  const prisma = getPrisma();
+  const [rows, evidenceCount] = await Promise.all([
+    prisma.recordInstance.findMany({
+      where: { organizationId },
+      select: {
+        id: true,
+        recordNumber: true,
+        formCode: true,
+        formTitle: true,
+        status: true,
+        sourceType: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    }),
+    prisma.fileRelation.count({
+      where: { organizationId, entityType: 'record', relationType: 'evidence' },
+    }),
+  ]);
+
+  const now = new Date();
+  const startMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const count = (s: string) => rows.filter((r) => r.status === s).length;
+
+  const total = rows.length;
+  const submitted = count('submitted');
+  const reviewed = count('reviewed');
+  const closed = count('closed');
+  const completed = submitted + reviewed + closed;
+  const summary = {
+    total,
+    thisMonth: rows.filter((r) => r.createdAt.getTime() >= startMonth).length,
+    draft: count('draft'),
+    inProgress: count('in_progress'),
+    submitted,
+    reviewed,
+    closed,
+    cancelled: count('cancelled'),
+    completeness: total > 0 ? Math.round((completed / total) * 100) : null,
+  };
+
+  // Distribución por ORIGEN (solo grupos presentes), con etiqueta en español.
+  const sourceCounts = new Map<string, number>();
+  for (const r of rows) {
+    const g = sourceGroupOf(r.sourceType);
+    sourceCounts.set(g, (sourceCounts.get(g) ?? 0) + 1);
+  }
+  const bySource: RecordsLandingSource[] = [...sourceCounts.entries()]
+    .map(([group, value]) => ({ group, label: RECORD_SOURCE_GROUP_LABEL[group] ?? group, value }))
+    .sort((a, b) => b.value - a.value);
+
+  const byStatus: RecordsLandingStatus[] = [
+    { status: 'draft', value: summary.draft },
+    { status: 'in_progress', value: summary.inProgress },
+    { status: 'submitted', value: summary.submitted },
+    { status: 'reviewed', value: summary.reviewed },
+    { status: 'closed', value: summary.closed },
+    { status: 'cancelled', value: summary.cancelled },
+  ];
+
+  const recent: RecordsLandingRecent[] = [...rows]
+    .sort(
+      (a, b) =>
+        (b.updatedAt?.getTime() ?? b.createdAt.getTime()) -
+        (a.updatedAt?.getTime() ?? a.createdAt.getTime()),
+    )
+    .slice(0, 6)
+    .map((r) => ({
+      id: r.id,
+      recordNumber: r.recordNumber,
+      formCode: r.formCode,
+      formTitle: r.formTitle,
+      status: r.status,
+      updatedAt: (r.updatedAt ?? r.createdAt).toISOString().slice(0, 10),
+    }));
+
+  return { summary, evidenceCount, bySource, byStatus, recent };
 }
 
 export interface RecordDetail {

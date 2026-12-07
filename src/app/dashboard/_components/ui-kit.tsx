@@ -89,6 +89,80 @@ export function RelatedEntityLink({
   );
 }
 
+// --- MetricCard --------------------------------------------------------------
+/**
+ * Tarjeta de métrica clickeable (primera capa de las landings de módulo). Compone InteractiveCard
+ * (no duplica): valor grande + etiqueta + contexto opcional; navega a la lista/filtro real. Si no
+ * hay href es estática (p. ej. una métrica «No configurado»).
+ */
+export function MetricCard({
+  href,
+  label,
+  value,
+  context,
+  tone,
+}: {
+  href?: string;
+  label: string;
+  value: ReactNode;
+  context?: ReactNode;
+  tone?: UiTone;
+}) {
+  return (
+    <InteractiveCard
+      href={href}
+      tone={tone}
+      className="ui-metric"
+      ariaLabel={href ? `${label}: ${typeof value === 'string' ? value : ''}` : undefined}
+    >
+      <span className="ui-metric__value">{value}</span>
+      <span className="ui-metric__label">{label}</span>
+      {context ? <span className="ui-metric__context">{context}</span> : null}
+    </InteractiveCard>
+  );
+}
+
+// --- DistributionBar ---------------------------------------------------------
+export interface DistributionSegment {
+  key: string;
+  label: string;
+  value: number;
+  tone: UiTone;
+}
+/**
+ * Barra de distribución segmentada (status/origen) con datos REALES; leyenda accesible con conteos.
+ * No es una gráfica temporal: evita inventar series donde no existen.
+ */
+export function DistributionBar({ segments }: { segments: DistributionSegment[] }) {
+  const total = segments.reduce((s, x) => s + x.value, 0);
+  if (total === 0) return <EmptyState title="Sin datos para distribuir todavía." />;
+  return (
+    <div className="ui-dist">
+      <div className="ui-dist__bar" role="img" aria-label="Distribución">
+        {segments
+          .filter((s) => s.value > 0)
+          .map((s) => (
+            <span
+              key={s.key}
+              className={`ui-dist__seg ui-dist__seg--${s.tone}`}
+              style={{ width: `${(s.value / total) * 100}%` }}
+              title={`${s.label}: ${s.value}`}
+            />
+          ))}
+      </div>
+      <ul className="ui-dist__legend">
+        {segments.map((s) => (
+          <li key={s.key}>
+            <span className={`ui-dist__dot ui-dist__dot--${s.tone}`} aria-hidden="true" />
+            {s.label}
+            <span className="ui-dist__count">{s.value}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 // --- EmptyState --------------------------------------------------------------
 /** Estado vacío explicativo (nunca «—»). */
 export function EmptyState({ title, hint }: { title: string; hint?: string }) {

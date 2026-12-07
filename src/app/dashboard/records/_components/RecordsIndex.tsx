@@ -9,8 +9,10 @@ import Link from 'next/link';
 import { useActionState, useMemo, useState } from 'react';
 import {
   RECORD_STATUS_LABEL,
+  RECORD_SOURCE_GROUP_LABEL,
   recordStatusLabel,
   recordSourceLabel,
+  resolveSourceGroup,
   type RecordStatus,
 } from '@/features/records/record-state';
 import { SubmitButton } from '../../documents/_components/SubmitButton';
@@ -71,13 +73,26 @@ function NewRecordForm({ forms }: { forms: AvailableForm[] }) {
 export function RecordsIndex({
   records,
   forms,
+  initialFilter = 'all',
+  initialSource = null,
 }: {
   records: RecordListItem[];
   forms: AvailableForm[];
+  initialFilter?: Filter;
+  initialSource?: string | null;
 }) {
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilter] = useState<Filter>(initialFilter);
 
-  const filtered = records.filter((r) => {
+  // Filtro de ORIGEN (viene de la landing, p. ej. «HACCP»). Es fijo en esta vista; se quita
+  // volviendo al listado sin el parámetro. Resuelve el grupo a sus sourceType reales.
+  const sourceTypes = resolveSourceGroup(initialSource);
+  const sourceLabel = initialSource ? (RECORD_SOURCE_GROUP_LABEL[initialSource] ?? null) : null;
+  const sourceSet = sourceTypes ? new Set<string>(sourceTypes) : null;
+  const bySource = sourceSet
+    ? records.filter((r) => sourceSet.has(r.sourceType ?? 'manual'))
+    : records;
+
+  const filtered = bySource.filter((r) => {
     if (filter === 'all') return true;
     if (filter === 'mine') return r.isMine;
     return r.status === filter;
@@ -93,6 +108,15 @@ export function RecordsIndex({
         formulario. El registro conserva la referencia a esa versión aunque el formato cambie
         después.
       </p>
+
+      {sourceLabel ? (
+        <p className="msg msg--info filter-chip">
+          Filtrado por origen: <strong>{sourceLabel}</strong>
+          <Link className="filter-chip__clear" href="/dashboard/records/list">
+            Quitar filtro
+          </Link>
+        </p>
+      ) : null}
 
       <section className="record-new-panel">
         <h2>Nuevo registro</h2>
