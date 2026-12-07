@@ -59,8 +59,11 @@ import type {
   HaccpReportHazardRow,
 } from '@/features/haccp/haccp-report';
 
+// HARDENING: las fechas del plan (emisión, próxima revisión, validación…) son fechas de
+// CALENDARIO guardadas a medianoche UTC. Formatear en zona local corría el día a −1 (p. ej.
+// 2026-08-01 → «31/7/2026»). Se fija timeZone UTC para que el documento muestre la fecha real.
 const fmt = (d: Date | string | null | undefined): string | null =>
-  d ? new Date(d).toLocaleDateString('es-MX') : null;
+  d ? new Date(d).toLocaleDateString('es-MX', { timeZone: 'UTC' }) : null;
 const clean = (s: string | null | undefined): string | null => (s && s.trim() ? s : null);
 
 /** Versión por defecto para el reporte cuando la ruta no pide una explícita: vigente, si no la última. */
