@@ -3,10 +3,12 @@
 import {
   IconAnalysis,
   IconAudit,
+  IconCalendar,
   IconCapa,
   IconChart,
   IconDiagnostic,
   IconDoc,
+  IconGauge,
   IconPanel,
   IconProjects,
   IconReport,
@@ -21,43 +23,46 @@ export type NavItem = {
 };
 export type NavGroup = { title: string | null; items: NavItem[] };
 
-// Solo rutas reales. Sin módulos futuros deshabilitados ni "Configuración"
-// inexistente. Bandeja CAPA y Eventos de calidad NO están en el nivel principal.
+// PLATFORM-UX-REDESIGN fase 1 — agrupación por dominio operativo (Gestión / Cumplimiento /
+// Análisis / Operación / Sistema). Solo rutas REALES existentes (sin «Juntas», que aún no existe,
+// ni módulos inventados). «Programas» apunta a los programas de auditoría (recurrencia), la única
+// ruta de programas que existe hoy.
 export const NAV_GROUPS: NavGroup[] = [
   { title: null, items: [{ href: '/dashboard', label: 'Panel', icon: IconPanel }] },
+  {
+    title: 'Gestión',
+    items: [
+      { href: '/dashboard/documents', label: 'Documentos', icon: IconDoc },
+      { href: '/dashboard/records', label: 'Registros', icon: IconTasks },
+      { href: '/dashboard/haccp', label: 'HACCP', icon: IconReport },
+      { href: '/dashboard/audits/programs', label: 'Programas', icon: IconCalendar },
+    ],
+  },
   {
     title: 'Cumplimiento',
     items: [
       { href: '/dashboard/diagnostics', label: 'Diagnósticos', icon: IconDiagnostic },
       { href: '/dashboard/audits', label: 'Auditorías', icon: IconAudit },
-      { href: '/dashboard/documents', label: 'Documentos', icon: IconDoc },
-      { href: '/dashboard/records', label: 'Registros', icon: IconTasks },
-      { href: '/dashboard/haccp', label: 'HACCP', icon: IconReport },
-    ],
-  },
-  {
-    title: 'Mejora',
-    items: [
       { href: '/dashboard/capa', label: 'Acciones correctivas', icon: IconCapa },
-      { href: '/dashboard/capa/analysis', label: 'Análisis', icon: IconAnalysis },
+      { href: '/dashboard/kpis', label: 'Indicadores', icon: IconGauge },
     ],
   },
   {
-    title: 'Trabajo',
+    title: 'Análisis',
+    items: [
+      { href: '/dashboard/capa/analysis', label: 'Análisis de causa', icon: IconAnalysis },
+      { href: '/dashboard/analytics', label: 'Analítica', icon: IconChart },
+    ],
+  },
+  {
+    title: 'Operación',
     items: [
       { href: '/dashboard/tasks', label: 'Tareas', icon: IconTasks },
       { href: '/dashboard/projects', label: 'Proyectos', icon: IconProjects },
     ],
   },
   {
-    title: 'Desempeño',
-    items: [
-      { href: '/dashboard/kpis', label: 'Indicadores', icon: IconReport },
-      { href: '/dashboard/analytics', label: 'Analítica', icon: IconChart },
-    ],
-  },
-  {
-    title: 'Administración',
+    title: 'Sistema',
     items: [{ href: '/dashboard/settings', label: 'Configuración', icon: IconSettings }],
   },
 ];

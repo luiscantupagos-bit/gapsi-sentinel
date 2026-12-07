@@ -6891,3 +6891,390 @@ table td.mono {
   padding: 0;
   font-size: 0.85rem;
 }
+
+/* ============================================================================
+   PLATFORM-UX-REDESIGN fase 1 — tokens extendidos + primitivas del design system.
+   Aditivo: no altera reglas existentes. Reutiliza la paleta :root ya definida.
+   ============================================================================ */
+:root {
+  /* Tipografía */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --text-xs: 0.72rem;
+  --text-sm: 0.82rem;
+  --text-base: 0.9rem;
+  --text-lg: 1.05rem;
+  --text-xl: 1.3rem;
+  --text-2xl: 1.6rem;
+  --text-3xl: 2rem;
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --leading-tight: 1.2;
+  --leading-normal: 1.5;
+  /* z-index */
+  --z-sidebar: 30;
+  --z-topbar: 40;
+  --z-drawer: 60;
+  --z-overlay: 55;
+  --z-tooltip: 70;
+  /* transiciones */
+  --transition-fast: 120ms ease;
+  --transition-base: 200ms ease;
+  /* breakpoints (referencia para JS; CSS usa los valores literales) */
+  --bp-mobile: 375px;
+  --bp-tablet: 768px;
+  --bp-desktop: 1024px;
+  --bp-wide: 1440px;
+}
+
+/* ---- InteractiveCard ---- */
+.ui-card {
+  display: block;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-5);
+  color: inherit;
+  text-decoration: none;
+}
+.ui-card--interactive {
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast);
+  cursor: pointer;
+}
+.ui-card--interactive:hover {
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+.ui-card--interactive:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.ui-card--success {
+  border-top: 3px solid var(--color-success);
+}
+.ui-card--warning {
+  border-top: 3px solid var(--color-warning);
+}
+.ui-card--danger {
+  border-top: 3px solid var(--color-danger);
+}
+.ui-card--info {
+  border-top: 3px solid var(--color-info);
+}
+.ui-card--neutral {
+  border-top: 3px solid var(--color-border);
+}
+
+/* ---- StatusBadge ---- */
+.ui-badge {
+  display: inline-block;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: 1.5;
+}
+.ui-badge--success {
+  background: #dcfce7;
+  color: #166534;
+}
+.ui-badge--warning {
+  background: #fef9c3;
+  color: #854d0e;
+}
+.ui-badge--danger {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.ui-badge--info {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-hover);
+}
+.ui-badge--neutral {
+  background: #eef1f5;
+  color: #4b5563;
+}
+
+/* ---- MetricTrend ---- */
+.ui-trend {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+.ui-trend--favorable {
+  color: var(--color-success);
+}
+.ui-trend--adverse {
+  color: var(--color-danger);
+}
+.ui-trend--neutral {
+  color: var(--color-muted);
+}
+
+/* ---- RelatedEntityLink ---- */
+.ui-entity-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  text-decoration: none;
+  color: var(--color-primary);
+}
+.ui-entity-link:hover .ui-entity-link__code {
+  text-decoration: underline;
+}
+.ui-entity-link__code {
+  font-weight: var(--weight-semibold);
+}
+.ui-entity-link__label {
+  color: var(--color-text);
+}
+
+/* ---- EmptyState ---- */
+.ui-empty {
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+  padding: var(--space-5);
+  text-align: center;
+  background: var(--color-surface-2);
+}
+.ui-empty__title {
+  margin: 0;
+  font-weight: var(--weight-medium);
+  color: var(--color-text);
+}
+.ui-empty__hint {
+  margin: 0.25rem 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+/* ---- Skeleton ---- */
+.ui-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.ui-skeleton__line {
+  height: 0.9rem;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, #eef1f5 25%, #f7f9fb 37%, #eef1f5 63%);
+  background-size: 400% 100%;
+  animation: ui-skeleton-shimmer 1.4s ease infinite;
+}
+.ui-skeleton__line:nth-child(2) {
+  width: 85%;
+}
+.ui-skeleton__line:nth-child(3) {
+  width: 60%;
+}
+@keyframes ui-skeleton-shimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0 50%;
+  }
+}
+
+/* ---- AlertList ---- */
+.ui-alertlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ui-alertlist__item + .ui-alertlist__item {
+  border-top: 1px solid var(--color-border);
+}
+.ui-alertlist__link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2);
+  text-decoration: none;
+  color: inherit;
+  border-radius: var(--radius-sm);
+}
+.ui-alertlist__link:not(.ui-alertlist__link--static):hover {
+  background: var(--color-surface-2);
+}
+.ui-alertlist__link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+.ui-alertlist__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+.ui-alertlist__dot--danger {
+  background: var(--color-danger);
+}
+.ui-alertlist__dot--warning {
+  background: var(--color-warning);
+}
+.ui-alertlist__dot--success {
+  background: var(--color-success);
+}
+.ui-alertlist__dot--info {
+  background: var(--color-info);
+}
+.ui-alertlist__dot--neutral {
+  background: var(--color-muted);
+}
+.ui-alertlist__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ui-alertlist__title {
+  font-weight: var(--weight-medium);
+  font-size: var(--text-base);
+}
+.ui-alertlist__detail {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.ui-alertlist__meta {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+/* ---- Sparkline ---- */
+.ui-sparkline {
+  width: 100%;
+  height: 36px;
+  display: block;
+  margin: 0.4rem 0;
+}
+.ui-sparkline__line {
+  stroke: var(--color-primary);
+  stroke-width: 1.8;
+}
+.ui-sparkline__target {
+  stroke: var(--color-muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+/* ---- IndicatorChart ---- */
+.ui-chart {
+  margin: 0;
+}
+.ui-chart__svg {
+  width: 100%;
+  height: auto;
+}
+.ui-chart__grid {
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+.ui-chart__ytick,
+.ui-chart__xtick {
+  fill: var(--color-muted);
+  font-size: 10px;
+}
+.ui-chart__ytick {
+  text-anchor: end;
+}
+.ui-chart__target {
+  stroke: var(--color-warning);
+  stroke-width: 1.4;
+  stroke-dasharray: 5 4;
+}
+.ui-chart__targetlabel {
+  fill: var(--color-warning);
+  font-size: 10px;
+  text-anchor: end;
+  font-weight: 600;
+}
+.ui-chart__line {
+  stroke: var(--color-primary);
+  stroke-width: 2;
+}
+.ui-chart__dot {
+  fill: var(--color-primary);
+}
+
+/* ---- KPI grid + card ---- */
+.ui-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--space-4);
+}
+.ui-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.ui-kpi__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.ui-kpi__name {
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-base);
+}
+.ui-kpi__direction {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+.ui-kpi__value {
+  margin: 0.1rem 0;
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+  line-height: var(--leading-tight);
+}
+.ui-kpi__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.ui-kpi__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: 0.2rem;
+}
+.ui-kpi__cta {
+  font-size: var(--text-sm);
+  color: var(--color-primary);
+  font-weight: var(--weight-medium);
+}
+
+/* ---- Dashboard interactive KPI tile: asegura foco visible ---- */
+.kpitile:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* ---- Grid de resumen (dashboard hero / módulos) ---- */
+.ui-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-4);
+}
+
+@media (max-width: 640px) {
+  .ui-kpi-grid,
+  .ui-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
