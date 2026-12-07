@@ -119,7 +119,7 @@ export default async function DashboardPage() {
             key: 'doc-rev',
             text: 'Revisión documental vencida',
             meta: `${alerts.reviewOverdue}`,
-            href: '/dashboard/documents',
+            href: '/dashboard/documents/master?due=overdue',
           },
         ]
       : []),
@@ -158,7 +158,7 @@ export default async function DashboardPage() {
             key: 'doc-soon',
             text: 'Documentos próximos a revisión',
             meta: `${alerts.reviewDueSoon}`,
-            href: '/dashboard/documents',
+            href: '/dashboard/documents/master?due=soon',
           },
         ]
       : []),
@@ -246,7 +246,7 @@ export default async function DashboardPage() {
           value={docSummary.dueSoon}
           tone={docSummary.dueSoon > 0 ? 'amber' : 'green'}
           context={`${docSummary.effective} vigentes`}
-          href="/dashboard/documents"
+          href="/dashboard/documents/master?due=soon"
         />
         <KpiTile
           icon={<IconAudit />}
@@ -416,11 +416,11 @@ export default async function DashboardPage() {
               <p className="minisummary__title">Documentos</p>
               <ul className="minisummary__list">
                 <li>
-                  <Link href="/dashboard/documents?status=effective">Vigentes</Link>
+                  <Link href="/dashboard/documents/master?status=effective">Vigentes</Link>
                   <span>{docSummary.effective}</span>
                 </li>
                 <li>
-                  <Link href="/dashboard/documents">Próximos a revisión</Link>
+                  <Link href="/dashboard/documents/master?due=soon">Próximos a revisión</Link>
                   <span>{docSummary.dueSoon}</span>
                 </li>
                 <li>
