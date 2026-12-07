@@ -14,7 +14,10 @@ const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.met
 const sidebar = read('../src/app/dashboard/_components/nav-config.tsx');
 const taskBits = read('../src/app/dashboard/tasks/_components/TaskBits.tsx');
 const taskState = read('../src/features/tasks/task-state.ts');
-const listPage = read('../src/app/dashboard/tasks/page.tsx');
+// PLATFORM-UX-REDESIGN fase 3: la landing (/tasks) es resumen-primero; las pestañas de filtros
+// rápidos viven en la SEGUNDA capa (/tasks/list).
+const landingPage = read('../src/app/dashboard/tasks/page.tsx');
+const listPage = read('../src/app/dashboard/tasks/list/page.tsx');
 const board = read('../src/app/dashboard/tasks/board/_components/KanbanBoard.tsx');
 const calendar = read('../src/app/dashboard/tasks/calendar/page.tsx');
 const gantt = read('../src/app/dashboard/_components/GanttChart.tsx');
@@ -51,11 +54,26 @@ describe('TASK-009 UI — clickeables y sin UUID', () => {
 });
 
 describe('TASK-009 UI — pestañas y filtros', () => {
-  it('la lista ofrece pestañas de filtros rápidos', () => {
-    for (const key of ['mine', 'all', 'overdue', 'blocked', 'completed', 'due_soon']) {
+  it('la segunda capa ofrece pestañas de filtros rápidos (incl. hoy y alta prioridad)', () => {
+    for (const key of [
+      'mine',
+      'all',
+      'overdue',
+      'blocked',
+      'completed',
+      'due_soon',
+      'due_today',
+      'high_priority',
+    ]) {
       expect(listPage).toContain(`key: '${key}'`);
     }
     expect(listPage).toMatch(/className=\{`tab\$\{/);
+  });
+
+  it('la landing es resumen-primero y enlaza a la segunda capa', () => {
+    expect(landingPage).toContain('ui-metric-grid');
+    expect(landingPage).toContain('/dashboard/tasks/list');
+    expect(landingPage).not.toMatch(/className=\{`tab\$\{/);
   });
 });
 

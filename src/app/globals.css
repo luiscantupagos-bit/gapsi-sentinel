@@ -7550,6 +7550,118 @@ table td.mono {
 .ui-dist__dot--neutral {
   background: var(--color-muted);
 }
+
+/* ---- ProgressMeter (readiness %) ---- */
+.ui-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.ui-meter__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+.ui-meter__label {
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+.ui-meter__pct {
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.ui-meter__track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--color-surface-2);
+  overflow: hidden;
+}
+.ui-meter__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+.ui-meter__fill--success {
+  background: var(--color-success);
+}
+.ui-meter__fill--warning {
+  background: var(--color-warning);
+}
+.ui-meter__fill--danger {
+  background: var(--color-danger);
+}
+.ui-meter__fill--info {
+  background: var(--color-info);
+}
+.ui-meter__fill--neutral {
+  background: var(--color-muted);
+}
+.ui-meter__detail {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+/* ---- RankedBars (carga por responsable / ranking) ---- */
+.ui-ranked {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.ui-ranked__row {
+  display: grid;
+  grid-template-columns: minmax(90px, 40%) 1fr auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0.25rem 0;
+  color: var(--color-text);
+  text-decoration: none;
+  font-size: var(--text-sm);
+}
+a.ui-ranked__row:hover .ui-ranked__label {
+  text-decoration: underline;
+}
+.ui-ranked__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-ranked__track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-surface-2);
+  overflow: hidden;
+}
+.ui-ranked__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+.ui-ranked__fill--info {
+  background: var(--color-info);
+}
+.ui-ranked__fill--warning {
+  background: var(--color-warning);
+}
+.ui-ranked__fill--danger {
+  background: var(--color-danger);
+}
+.ui-ranked__fill--success {
+  background: var(--color-success);
+}
+.ui-ranked__fill--neutral {
+  background: var(--color-muted);
+}
+.ui-ranked__value {
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted);
+}
+
 @media (max-width: 640px) {
   .ui-metric-grid {
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -7577,6 +7689,11 @@ table td.mono {
   margin: var(--space-2) 0 0;
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
+  color: var(--color-muted);
+}
+.landing-panel__hint {
+  margin: 0;
+  font-size: var(--text-xs);
   color: var(--color-muted);
 }
 .filter-chip {
