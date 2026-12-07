@@ -7460,3 +7460,203 @@ table td.mono {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- MetricCard + grid (landings de módulo, PLATFORM-UX-REDESIGN fase 2) ---- */
+.ui-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--space-4);
+}
+.ui-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.ui-metric__value {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+  line-height: var(--leading-tight);
+}
+.ui-metric__label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-text);
+}
+.ui-metric__context {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+/* ---- DistributionBar ---- */
+.ui-dist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.ui-dist__bar {
+  display: flex;
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--color-surface-2);
+}
+.ui-dist__seg {
+  height: 100%;
+}
+.ui-dist__legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.1rem;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+.ui-dist__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.ui-dist__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+.ui-dist__count {
+  font-weight: var(--weight-semibold);
+  color: var(--color-muted);
+}
+.ui-dist__seg--success,
+.ui-dist__dot--success {
+  background: var(--color-success);
+}
+.ui-dist__seg--warning,
+.ui-dist__dot--warning {
+  background: var(--color-warning);
+}
+.ui-dist__seg--danger,
+.ui-dist__dot--danger {
+  background: var(--color-danger);
+}
+.ui-dist__seg--info,
+.ui-dist__dot--info {
+  background: var(--color-info);
+}
+.ui-dist__seg--neutral,
+.ui-dist__dot--neutral {
+  background: var(--color-muted);
+}
+@media (max-width: 640px) {
+  .ui-metric-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+}
+
+/* ---- Layout compartido de landings de módulo (Documentos/Registros/Programas) ---- */
+.landing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+.landing-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.landing-panel__title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+.landing-panel__subtitle {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-muted);
+}
+.filter-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.filter-chip__clear {
+  font-weight: var(--weight-semibold);
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+.landing-metricrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+.landing-metricrow > div {
+  display: flex;
+  flex-direction: column;
+}
+.landing-metricrow__value {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+.landing-metricrow__warn {
+  color: var(--color-warning);
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-sm);
+}
+.landing-metricrow__label {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+.landing-section {
+  margin-top: var(--space-6);
+}
+.landing-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.landing-section__head h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.landing-activity {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--color-surface);
+}
+.landing-activity__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 0.6rem 0.9rem;
+  border-bottom: 1px solid var(--color-border);
+}
+.landing-activity__item:last-child {
+  border-bottom: 0;
+}
+.landing-activity__right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-shrink: 0;
+}
+.landing-activity__date {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}

@@ -79,3 +79,38 @@ export const recordSourceLabel = (s: string | null | undefined): string =>
 export function formatRecordNumber(year: number, seq: number): string {
   return `REG-${year}-${String(seq).padStart(6, '0')}`;
 }
+
+/**
+ * Grupos de ORIGEN para los filtros de la landing/listado (§32). Un grupo puede abarcar
+ * varios `sourceType` (p. ej. «haccp» = plan de control + verificación). PURO y testeable.
+ */
+export const RECORD_SOURCE_GROUPS: Record<string, RecordSourceType[]> = {
+  manual: ['manual'],
+  haccp: ['haccp_control_plan', 'haccp_verification'],
+  program: ['program'],
+  task: ['task'],
+  audit: ['audit'],
+};
+
+export const RECORD_SOURCE_GROUP_LABEL: Record<string, string> = {
+  manual: 'Manual',
+  haccp: 'HACCP',
+  program: 'Programa',
+  task: 'Tarea',
+  audit: 'Auditoría',
+};
+
+/** Resuelve un grupo de origen a sus `sourceType`, o `null` si el grupo no existe. */
+export function resolveSourceGroup(group: string | null | undefined): RecordSourceType[] | null {
+  if (!group) return null;
+  return RECORD_SOURCE_GROUPS[group] ?? null;
+}
+
+/** El grupo al que pertenece un `sourceType` (manual si es desconocido/nulo). */
+export function sourceGroupOf(sourceType: string | null | undefined): string {
+  const st = (sourceType ?? 'manual') as RecordSourceType;
+  for (const [group, members] of Object.entries(RECORD_SOURCE_GROUPS)) {
+    if (members.includes(st)) return group;
+  }
+  return 'manual';
+}

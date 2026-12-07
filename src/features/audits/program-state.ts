@@ -26,6 +26,47 @@ export function isTerminalProgram(s: ProgramStatus): boolean {
   return s === 'completed' || s === 'cancelled';
 }
 
+/** Estados de una OCURRENCIA planeada del programa (AuditProgramItem). */
+export const PROGRAM_ITEM_STATUSES = [
+  'planned',
+  'scheduled',
+  'executed',
+  'overdue',
+  'rescheduled',
+  'cancelled',
+] as const;
+export type ProgramItemStatus = (typeof PROGRAM_ITEM_STATUSES)[number];
+
+export const PROGRAM_ITEM_STATUS_LABEL: Record<ProgramItemStatus, string> = {
+  planned: 'Planeada',
+  scheduled: 'Programada',
+  executed: 'Ejecutada',
+  overdue: 'Vencida',
+  rescheduled: 'Reprogramada',
+  cancelled: 'Cancelada',
+};
+export const programItemStatusLabel = (s: string): string =>
+  PROGRAM_ITEM_STATUS_LABEL[s as ProgramItemStatus] ?? s;
+
+/** Ocurrencias que siguen pendientes (ni ejecutadas ni canceladas). */
+export const PENDING_ITEM_STATUSES: ReadonlySet<string> = new Set([
+  'planned',
+  'scheduled',
+  'rescheduled',
+  'overdue',
+]);
+
+/**
+ * ¿La ocurrencia está VENCIDA respecto a hoy? Vencida = marcada «overdue», o pendiente con
+ * fecha planeada anterior a hoy. PURO: recibe las fechas ISO (yyyy-mm-dd) ya normalizadas.
+ */
+export function isItemOverdue(status: string, plannedDate: string | null, today: string): boolean {
+  if (status === 'overdue') return true;
+  if (!plannedDate) return false;
+  if (status === 'executed' || status === 'cancelled') return false;
+  return plannedDate < today;
+}
+
 const ALLOWED: Record<ProgramStatus, readonly ProgramStatus[]> = {
   draft: ['approved', 'cancelled'],
   approved: ['active', 'cancelled'],

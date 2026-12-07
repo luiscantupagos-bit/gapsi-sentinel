@@ -303,6 +303,79 @@ export async function getDocumentLibrary(organizationId: string) {
   return { summary, areas: areaFolders };
 }
 
+/**
+ * PLATFORM-UX-REDESIGN fase 2 — datos de la LANDING de Documentos (primera capa: resumen, no tabla).
+ * Todo con datos REALES scoped por organización. `approvalDays` es el promedio de días desde la
+ * creación del documento hasta su vigencia (sobre documentos vigentes con ambas fechas); `null` si
+ * aún no hay vigentes con fecha (se muestra «No configurado», DATA-GAP DOC-APPROVAL-TIME-METRIC).
+ */
+export async function getDocumentsLanding(organizationId: string) {
+  const prisma = getPrisma();
+  const [docs, copies] = await Promise.all([
+    prisma.document.findMany({
+      where: { organizationId, archivedAt: null },
+      select: {
+        id: true,
+        code: true,
+        title: true,
+        status: true,
+        nextReviewAt: true,
+        effectiveAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    }),
+    prisma.documentControlledCopy.findMany({
+      where: { organizationId },
+      select: { status: true },
+    }),
+  ]);
+  const t = today();
+  const isEffective = (s: string) => s === 'effective';
+  const summary = {
+    controlled: docs.length,
+    effective: docs.filter((d) => isEffective(d.status)).length,
+    inReview: docs.filter((d) => d.status === 'in_review').length,
+    draft: docs.filter((d) => d.status === 'draft').length,
+    obsolete: docs.filter((d) => d.status === 'obsolete').length,
+    dueSoon: docs.filter((d) => isEffective(d.status) && isDueSoon(isoDate(d.nextReviewAt), t))
+      .length,
+    overdue: docs.filter((d) => isEffective(d.status) && isOverdue(isoDate(d.nextReviewAt), t))
+      .length,
+  };
+
+  // Tiempo promedio de aprobación (creación → vigencia), solo documentos vigentes con ambas fechas.
+  const approved = docs.filter((d) => isEffective(d.status) && d.effectiveAt);
+  const spans = approved
+    .map((d) => {
+      const eff = d.effectiveAt ? d.effectiveAt.getTime() : null;
+      const cre = d.createdAt.getTime();
+      return eff != null ? Math.max(0, Math.round((eff - cre) / 86400000)) : null;
+    })
+    .filter((x): x is number => x != null);
+  const approvalDays =
+    spans.length > 0 ? Math.round(spans.reduce((a, b) => a + b, 0) / spans.length) : null;
+
+  const copyStats = {
+    active: copies.filter((c) => c.status === 'active').length,
+    pendingRecovery: copies.filter((c) => c.status === 'pending_recovery').length,
+    total: copies.length,
+  };
+
+  const recent = [...docs]
+    .sort((a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0))
+    .slice(0, 6)
+    .map((d) => ({
+      id: d.id,
+      code: d.code,
+      title: d.title,
+      status: d.status,
+      updatedAt: d.updatedAt ? d.updatedAt.toISOString().slice(0, 10) : null,
+    }));
+
+  return { summary, approvalDays, copies: copyStats, recent };
+}
+
 /** Área activa por código corto (o `null`). */
 export async function getAreaByCode(organizationId: string, areaCode: string) {
   const areas = await listDocumentAreas(organizationId);
