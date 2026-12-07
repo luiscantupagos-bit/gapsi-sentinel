@@ -9,6 +9,7 @@ import {
   IconDiagnostic,
   IconDoc,
   IconGauge,
+  IconInbox,
   IconPanel,
   IconProjects,
   IconReport,
@@ -57,6 +58,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Operación',
     items: [
+      { href: '/dashboard/my-work', label: 'Mi trabajo', icon: IconInbox },
       { href: '/dashboard/tasks', label: 'Tareas', icon: IconTasks },
       { href: '/dashboard/projects', label: 'Proyectos', icon: IconProjects },
     ],
