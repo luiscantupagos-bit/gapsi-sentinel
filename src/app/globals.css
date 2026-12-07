@@ -210,6 +210,155 @@ a {
   color: var(--color-muted);
 }
 
+/* PLATFORM-UX-REDESIGN fase 1 — composición del topbar: encabezado (título+contexto derivados de la
+   ruta) · buscador global · contexto de org/sitio + usuario. */
+.topbar {
+  z-index: var(--z-topbar);
+}
+.topbar__lead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  flex-shrink: 0;
+}
+.topbar__heading {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  min-width: 0;
+}
+.topbar__title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: var(--weight-bold);
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar__subtitle {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar__search {
+  flex: 1 1 320px;
+  max-width: 440px;
+  min-width: 0;
+  display: flex;
+}
+@media (max-width: 768px) {
+  /* En móvil se prioriza título + menú + usuario; el contexto de org/sitio y el subtítulo se ocultan
+     para no saturar la barra, y el buscador se reduce. */
+  .topbar {
+    padding: 0 var(--space-4);
+    gap: var(--space-3);
+  }
+  .topbar__subtitle,
+  .topbar__context {
+    display: none;
+  }
+  .topbar__search {
+    flex-basis: 140px;
+  }
+  .topbar__userinfo {
+    display: none;
+  }
+}
+
+/* ---- Buscador global (combobox accesible) ---- */
+.gsearch {
+  position: relative;
+  width: 100%;
+}
+.gsearch__icon {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  color: var(--color-muted);
+  pointer-events: none;
+}
+.gsearch__input {
+  width: 100%;
+  height: 38px;
+  padding: 0 14px 0 36px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+.gsearch__input::placeholder {
+  color: var(--color-muted);
+}
+.gsearch__input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-soft);
+  background: var(--color-surface);
+}
+.gsearch__panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: var(--z-tooltip);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+.gsearch__list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.gsearch__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.gsearch__option.is-active {
+  background: var(--color-primary-soft);
+}
+.gsearch__optlabel {
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+.gsearch__optgroup {
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-muted);
+}
+.gsearch__empty {
+  padding: 12px 14px;
+}
+.gsearch__emptytitle {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+.gsearch__hint {
+  margin: 4px 0 0;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
 .muted {
   color: var(--color-muted);
 }
@@ -491,13 +640,14 @@ a:focus-visible {
   background: var(--color-sidebar);
   color: var(--color-sidebar-text);
 }
-@media (min-width: 721px) {
+@media (min-width: 769px) {
   .sidebar {
     position: sticky;
     top: 0;
     align-self: flex-start;
     height: 100vh;
     overflow-y: auto;
+    z-index: var(--z-sidebar);
   }
 }
 .sidebar__brand {
@@ -669,71 +819,77 @@ a:focus-visible {
     padding-right: var(--space-8);
   }
 }
-@media (max-width: 720px) {
-  .shell {
-    flex-direction: column;
-  }
-  .shell__content {
-    width: 100%;
-  }
-  /* Móvil: franja superior horizontal desplazable, con etiquetas visibles y
-     estado activo claro (no un carrusel de solo iconos). */
+/* PLATFORM-UX-REDESIGN fase 1 — móvil/tablet pequeño (≤768px): el sidebar es un DRAWER lateral
+   fuera de lienzo que entra con `is-open`, sobre un scrim. El estado, el foco y el cierre (Escape /
+   clic fuera / selección / cambio de ruta) los gobierna AppShell. */
+@media (max-width: 768px) {
   .sidebar {
-    flex-direction: row;
-    flex-wrap: nowrap;
-    align-items: center;
-    width: 100%;
-    height: auto;
-    padding: var(--space-2) var(--space-3);
-    gap: var(--space-2);
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    height: 100vh;
+    width: min(84vw, 20rem);
+    z-index: var(--z-drawer);
+    transform: translateX(-100%);
+    transition: transform var(--transition-base);
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.35);
+    overflow-y: auto;
   }
-  .sidebar__brand {
-    padding: 0;
-    flex-shrink: 0;
+  .sidebar.is-open {
+    transform: translateX(0);
   }
-  .sidebar__brandtext {
-    display: none;
+  /* Scrim de fondo: cubre el contenido; el clic cierra (manejado por AppShell). */
+  .shell__scrim {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-overlay);
+    background: rgba(8, 15, 28, 0.5);
+    border: 0;
+    animation: shell-scrim-in var(--transition-fast);
   }
-  .sidebar__scroll {
-    flex-direction: row;
-    align-items: center;
-    overflow-x: auto;
-    overflow-y: hidden;
-    gap: var(--space-2);
-    -webkit-overflow-scrolling: touch;
+}
+@keyframes shell-scrim-in {
+  from {
+    opacity: 0;
   }
-  .sidebar__section {
-    flex-direction: row;
-    align-items: center;
-    flex-shrink: 0;
+  to {
+    opacity: 1;
   }
-  .sidebar__group {
-    display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
   }
-  .sidebar__nav {
-    flex-direction: row;
-    gap: var(--space-1);
+  .shell__scrim {
+    animation: none;
   }
-  .sidebar__foot {
-    flex-direction: row;
-    margin-top: 0;
-    padding-top: 0;
-    flex-shrink: 0;
-  }
-  .sidebar__foot form {
+}
+/* El botón de menú solo existe en móvil/tablet pequeño; en escritorio se oculta. */
+.topbar__menu {
+  display: none;
+}
+@media (max-width: 768px) {
+  .topbar__menu {
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    color: var(--color-text);
+    cursor: pointer;
+    transition: background var(--transition-fast);
   }
-  .sidebar__link {
-    padding: var(--space-2) var(--space-3);
-    white-space: nowrap;
+  .topbar__menu:hover {
+    background: var(--color-primary-soft);
   }
-  /* En la franja móvil se muestra la etiqueta del ítem activo; el resto solo
-     icono para ahorrar espacio, con la etiqueta accesible por título. */
-  .sidebar__link:not(.is-active) span:not(.sidebar__icon) {
-    display: none;
-  }
-  .sidebar__signout span:not(.sidebar__icon) {
-    display: none;
+  .topbar__menu:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
   }
 }
 
@@ -7079,6 +7235,32 @@ table td.mono {
   }
   100% {
     background-position: 0 50%;
+  }
+}
+/* Bloque de carga (altura/ancho configurables) y tarjeta de carga para loading.tsx. */
+.ui-skeleton__block {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, #eef1f5 25%, #f7f9fb 37%, #eef1f5 63%);
+  background-size: 400% 100%;
+  animation: ui-skeleton-shimmer 1.4s ease infinite;
+}
+.ui-skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.ui-skeleton-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-5);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-skeleton__line,
+  .ui-skeleton__block {
+    animation: none;
   }
 }
 

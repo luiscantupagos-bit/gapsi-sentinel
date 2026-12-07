@@ -157,6 +157,17 @@ export const IconGauge = (p: IconProps) => (
     <path d="M12 18l4-5" />
   </Svg>
 );
+export const IconMenu = (p: IconProps) => (
+  <Svg className={p.className}>
+    <path d="M4 6h16M4 12h16M4 18h16" />
+  </Svg>
+);
+export const IconSearch = (p: IconProps) => (
+  <Svg className={p.className}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="M21 21l-4.3-4.3" />
+  </Svg>
+);
 
 // --- Iconos de herramientas de análisis (misma familia de línea) ---
 export const IconWhy = (p: IconProps) => (
