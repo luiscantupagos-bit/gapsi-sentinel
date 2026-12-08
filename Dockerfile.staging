@@ -22,7 +22,9 @@ WORKDIR /app
 # `next build` necesita.)
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
-RUN npm ci
+# --include=dev: `next build` necesita devDependencies aunque NODE_ENV=production
+# esté presente como variable del servicio en tiempo de build.
+RUN npm ci --include=dev
 
 # Código de la aplicación.
 COPY . .
