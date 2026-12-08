@@ -574,6 +574,28 @@ export async function transitionAudit(
   }
   assertAuditTransition(from, to, { reopen });
 
+  // AUDIT-009 (readiness consistente): `completed` exige la MISMA preparación
+  // que `completeAudit` (no vacía + 0 requisitos sin evaluar), de modo que el
+  // estado `completed` no sea alcanzable por una vía que salte el readiness.
+  // No es una regla nueva: refuerza la que `completeAudit` ya aplica en ambos
+  // caminos (su propia llamada interna ya cumple estas condiciones).
+  if (to === 'completed' && !reopen) {
+    const prep = await checkPreparationIntegrity(getPrisma(), organizationId, auditId);
+    if (prep.status === 'empty') {
+      throw new AuditValidationError([
+        'La auditoría no está preparada: genera el checklist primero.',
+      ]);
+    }
+    const pending = await getPrisma().auditChecklistItem.count({
+      where: { auditId, organizationId, result: 'no_evaluado' },
+    });
+    if (pending > 0) {
+      throw new AuditValidationError([
+        `No se puede completar: ${pending} requisito(s) sin evaluar.`,
+      ]);
+    }
+  }
+
   const scopeCount = await getPrisma().auditScopeItem.count({ where: { auditId, organizationId } });
   const openFollowUp = await getPrisma().auditFinding.count({
     where: {
