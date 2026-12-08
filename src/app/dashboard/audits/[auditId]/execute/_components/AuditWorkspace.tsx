@@ -138,7 +138,20 @@ export function AuditWorkspace({ data }: { data: AuditWorkspaceData }) {
       <PageHeader
         title={audit.title}
         subtitle={`${audit.folio} · Modo ejecución`}
-        actions={<AuditStatusBadge status={audit.status} />}
+        actions={
+          <>
+            <AuditStatusBadge status={audit.status} />
+            {/* AUDIT-007 — Informe formal (vista previa; imprimir/PDF desde la ruta). Siempre permitido. */}
+            <a
+              className="button button--ghost"
+              href={`/dashboard/audits/${audit.id}/report?print=0`}
+              target="_blank"
+              rel="noopener"
+            >
+              Reporte formal
+            </a>
+          </>
+        }
       />
 
       <section className="aw-header" aria-label="Datos de la auditoría">
