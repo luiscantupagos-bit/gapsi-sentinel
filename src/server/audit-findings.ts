@@ -5,12 +5,15 @@
  */
 import { Prisma } from '@prisma/client';
 import { getPrisma, withOrgContext } from './db';
-import { createCapa } from './capa';
+import { assertCapaCreator, createCapaWithTx } from './capa';
 import { createTask } from './tasks';
 import {
   FINDING_CLASSIFICATIONS,
   FINDING_SEVERITIES,
+  FindingNotCapaEligibleError,
   assertFindingTransition,
+  capaEligibility,
+  type FindingClassification,
   type FindingStatus,
 } from '@/features/audits/finding-state';
 
@@ -109,6 +112,19 @@ export async function createFinding(
     select: { id: true, siteId: true },
   });
   if (!audit) throw new FindingValidationError(['La auditoría no pertenece a la organización.']);
+  // Integridad del requisito (AUDIT-006 §6): si el hallazgo se asocia a un
+  // requisito (snapshot), ese snapshot DEBE pertenecer a ESTA auditoría y a esta
+  // organización. Esto bloquea hallazgos contra requisitos ajenos a la auditoría
+  // (cruce entre auditorías) y contra snapshots de otra organización (cruce de
+  // inquilino, aunque RLS ya restrinja por organización).
+  if (input.snapshotId) {
+    const snapshot = await getPrisma().auditRequirementSnapshot.findFirst({
+      where: { id: input.snapshotId, auditId: input.auditId, organizationId },
+      select: { id: true },
+    });
+    if (!snapshot)
+      throw new FindingValidationError(['El requisito indicado no pertenece a esta auditoría.']);
+  }
   const year = new Date().getUTCFullYear();
   return withOrgContext(organizationId, async (tx) => {
     const folio = await nextFolio(tx, organizationId, year);
@@ -207,6 +223,28 @@ export async function transitionFinding(
 }
 
 /** Crea una CAPA (origen auditoría) desde el hallazgo y las enlaza. */
+/** Conversión perdida por concurrencia (se resuelve devolviendo la CAPA ganadora). */
+export class FindingConversionConflictError extends Error {
+  constructor() {
+    super('La conversión a CAPA no pudo completarse por una operación concurrente.');
+    this.name = 'FindingConversionConflictError';
+  }
+}
+
+/**
+ * Conversión de hallazgo a CAPA (AUDIT-006 §12/§12.1/§13/§28). Garantías:
+ *  - IDEMPOTENTE: si el hallazgo ya tiene CAPA, devuelve esa misma (no crea otra).
+ *  - POLÍTICA DE ELEGIBILIDAD: fortaleza/evidencia insuficiente no son
+ *    convertibles (capaEligibility === 'not_applicable' → error de dominio).
+ *  - ATÓMICA y SIN DUPLICADOS bajo concurrencia: la CAPA se crea DENTRO de la
+ *    misma transacción que reclama el hallazgo (`updateMany ... WHERE capaId IS
+ *    NULL`). El contador de folio (`INSERT ... ON CONFLICT DO UPDATE`) serializa
+ *    las transacciones rivales; la que pierde la carrera reclama 0 filas y
+ *    revierte, deshaciendo también la CAPA que había creado (nunca queda CAPA
+ *    huérfana). Al reintentar se devuelve la CAPA ganadora.
+ *  - BIDIRECCIONAL: AuditFinding.capaId ↔ Capa.findingId quedan consistentes
+ *    (la CAPA se crea con `findingId`; el hallazgo se actualiza con `capaId`).
+ */
 export async function convertFindingToCapa(
   organizationId: string,
   actorId: string,
@@ -214,43 +252,169 @@ export async function convertFindingToCapa(
   input: { severity?: string } = {},
 ): Promise<string> {
   const f = await loadScoped(organizationId, findingId);
-  // Idempotencia (AUDIT-003 §10.1): si el hallazgo ya tiene una CAPA vinculada,
-  // devolver la existente en lugar de crear una segunda.
+  // Idempotencia: si el hallazgo ya tiene una CAPA vinculada, devolverla.
   if (f.capaId) return f.capaId;
+  // Elegibilidad (§12.1): no se crea CAPA para fortalezas ni evidencia insuficiente.
+  if (capaEligibility(f.classification as FindingClassification) === 'not_applicable')
+    throw new FindingNotCapaEligibleError();
+  // El rol se valida ANTES de abrir la transacción (createCapaWithTx no lo hace).
+  await assertCapaCreator(organizationId, actorId);
+
   const capaSeverity =
     input.severity && ['low', 'medium', 'high', 'critical'].includes(input.severity)
       ? input.severity
       : f.severity;
-  const capaId = await createCapa(organizationId, actorId, {
-    title: f.title,
-    description: [f.description, f.objectiveEvidence ? `Evidencia: ${f.objectiveEvidence}` : null]
+  // La CAPA exige descripción no vacía; si el hallazgo no la tiene, se compone
+  // con la evidencia objetiva y, en último término, con el título del hallazgo.
+  const description =
+    [f.description, f.objectiveEvidence ? `Evidencia: ${f.objectiveEvidence}` : null]
       .filter(Boolean)
-      .join('\n\n'),
-    sourceType: 'audit_nc',
-    siteId: f.siteId ?? undefined,
-    severity: capaSeverity as never,
-    // Relación bidireccional: la CAPA referencia su hallazgo de origen.
-    findingId: f.id,
+      .join('\n\n') || f.title;
+
+  try {
+    return await withOrgContext(organizationId, async (tx) => {
+      // Relectura dentro de la transacción: respeta la idempotencia si otra
+      // transacción ya confirmó la conversión antes de que ésta comenzara.
+      const cur = await tx.auditFinding.findFirst({
+        where: { id: findingId, organizationId },
+        select: { id: true, status: true, capaId: true },
+      });
+      if (!cur) throw new FindingNotFoundError();
+      if (cur.capaId) return cur.capaId;
+
+      const capaId = await createCapaWithTx(tx, organizationId, actorId, {
+        title: f.title,
+        description,
+        sourceType: 'audit_nc',
+        siteId: f.siteId ?? undefined,
+        severity: capaSeverity as never,
+        // Relación bidireccional: la CAPA referencia su hallazgo de origen.
+        findingId: f.id,
+      });
+
+      // Reclamo condicional: sólo prospera si el hallazgo sigue SIN CAPA. Si otra
+      // transacción lo reclamó entretanto, `count === 0` y revertimos todo.
+      const claimed = await tx.auditFinding.updateMany({
+        where: { id: findingId, organizationId, capaId: null },
+        data: { capaId, status: cur.status === 'open' ? 'capa_open' : cur.status },
+      });
+      if (claimed.count === 0) throw new FindingConversionConflictError();
+
+      await tx.auditFindingRelation.create({
+        data: {
+          organizationId,
+          findingId,
+          relationType: 'capa',
+          targetId: capaId,
+          createdBy: actorId,
+        },
+      });
+      await tx.auditFollowUp.create({
+        data: { organizationId, findingId, capaId, status: 'capa_open', createdBy: actorId },
+      });
+      return capaId;
+    });
+  } catch (e) {
+    // Carrera concurrente: la CAPA rival ya quedó vinculada; devolverla.
+    if (e instanceof FindingConversionConflictError) {
+      const again = await loadScoped(organizationId, findingId);
+      if (again.capaId) return again.capaId;
+    }
+    throw e;
+  }
+}
+
+/**
+ * Detector de inconsistencias del enlace bidireccional hallazgo↔CAPA (AUDIT-006
+ * §13). SOLO LECTURA: nunca repara en silencio ni crea duplicados; devuelve las
+ * discrepancias para que un operador decida. Cubre:
+ *  - `finding_without_capa`: el hallazgo apunta a una CAPA que no existe.
+ *  - `capa_backlink_mismatch`: la CAPA del hallazgo referencia OTRO hallazgo.
+ *  - `capa_without_finding_backlink`: la CAPA del hallazgo no referencia ninguno.
+ *  - `orphan_capa_backlink`: una CAPA referencia un hallazgo que no la referencia.
+ */
+export interface FindingCapaIntegrityIssue {
+  readonly findingId: string;
+  readonly folio: string;
+  readonly capaId: string | null;
+  readonly issue:
+    | 'finding_without_capa'
+    | 'capa_backlink_mismatch'
+    | 'capa_without_finding_backlink'
+    | 'orphan_capa_backlink';
+}
+
+export async function checkFindingCapaIntegrity(
+  organizationId: string,
+  auditId?: string,
+): Promise<FindingCapaIntegrityIssue[]> {
+  const prisma = getPrisma();
+  const findings = await prisma.auditFinding.findMany({
+    where: { organizationId, ...(auditId ? { auditId } : {}) },
+    select: { id: true, folio: true, capaId: true },
   });
-  await withOrgContext(organizationId, async (tx) => {
-    await tx.auditFinding.update({
-      where: { id: findingId },
-      data: { capaId, status: f.status === 'open' ? 'capa_open' : f.status },
-    });
-    await tx.auditFindingRelation.create({
-      data: {
-        organizationId,
-        findingId,
-        relationType: 'capa',
-        targetId: capaId,
-        createdBy: actorId,
-      },
-    });
-    await tx.auditFollowUp.create({
-      data: { organizationId, findingId, capaId, status: 'capa_open', createdBy: actorId },
-    });
-  });
-  return capaId;
+  const issues: FindingCapaIntegrityIssue[] = [];
+
+  // Dirección hallazgo → CAPA.
+  const linkedCapaIds = findings.map((f) => f.capaId).filter((x): x is string => Boolean(x));
+  const capasById = new Map(
+    (linkedCapaIds.length
+      ? await prisma.capa.findMany({
+          where: { organizationId, id: { in: linkedCapaIds } },
+          select: { id: true, findingId: true },
+        })
+      : []
+    ).map((c) => [c.id, c]),
+  );
+  for (const f of findings) {
+    if (!f.capaId) continue;
+    const capa = capasById.get(f.capaId);
+    if (!capa) {
+      issues.push({
+        findingId: f.id,
+        folio: f.folio,
+        capaId: f.capaId,
+        issue: 'finding_without_capa',
+      });
+    } else if (capa.findingId && capa.findingId !== f.id) {
+      issues.push({
+        findingId: f.id,
+        folio: f.folio,
+        capaId: f.capaId,
+        issue: 'capa_backlink_mismatch',
+      });
+    } else if (!capa.findingId) {
+      issues.push({
+        findingId: f.id,
+        folio: f.folio,
+        capaId: f.capaId,
+        issue: 'capa_without_finding_backlink',
+      });
+    }
+  }
+
+  // Dirección CAPA → hallazgo: CAPA que referencia un hallazgo (de esta
+  // auditoría, si se acotó) cuyo capaId NO apunta de vuelta.
+  const findingById = new Map(findings.map((f) => [f.id, f]));
+  const backRefs = findings.length
+    ? await prisma.capa.findMany({
+        where: { organizationId, findingId: { in: findings.map((f) => f.id) } },
+        select: { id: true, findingId: true },
+      })
+    : [];
+  for (const c of backRefs) {
+    if (!c.findingId) continue;
+    const f = findingById.get(c.findingId);
+    if (f && f.capaId !== c.id) {
+      issues.push({
+        findingId: c.findingId,
+        folio: f.folio,
+        capaId: c.id,
+        issue: 'orphan_capa_backlink',
+      });
+    }
+  }
+  return issues;
 }
 
 export async function linkFindingCapa(
@@ -261,13 +425,27 @@ export async function linkFindingCapa(
 ): Promise<void> {
   const f = await loadScoped(organizationId, findingId);
   await memberRole(organizationId, actorId);
+  // Idempotencia + no sobrescritura (§13): si el hallazgo ya está vinculado a la
+  // misma CAPA, no hay nada que hacer; si lo está a OTRA, es un error (no se
+  // reemplaza en silencio).
+  if (f.capaId === capaId) return;
+  if (f.capaId) throw new FindingValidationError(['El hallazgo ya está vinculado a otra CAPA.']);
   const capa = await getPrisma().capa.findFirst({
     where: { id: capaId, organizationId },
-    select: { id: true },
+    select: { id: true, findingId: true },
   });
   if (!capa) throw new FindingValidationError(['La CAPA no pertenece a la organización.']);
+  // La CAPA no puede pertenecer ya a un hallazgo distinto (consistencia 1:1).
+  if (capa.findingId && capa.findingId !== findingId)
+    throw new FindingValidationError(['La CAPA ya está vinculada a otro hallazgo.']);
   await withOrgContext(organizationId, async (tx) => {
     await tx.auditFinding.update({ where: { id: findingId }, data: { capaId } });
+    // Enlace bidireccional: establece Capa.findingId si aún no apunta de vuelta.
+    if (!capa.findingId)
+      await tx.capa.updateMany({
+        where: { id: capaId, organizationId, findingId: null },
+        data: { findingId },
+      });
     await tx.auditFindingRelation.create({
       data: {
         organizationId,
@@ -278,7 +456,6 @@ export async function linkFindingCapa(
       },
     });
   });
-  void f;
 }
 
 /** Crea una tarea global de seguimiento enlazada al hallazgo (TASK-009). */

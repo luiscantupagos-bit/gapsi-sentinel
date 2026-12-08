@@ -34,6 +34,7 @@ import {
   uploadAuditFile,
 } from '@/server/audits';
 import {
+  FindingConversionConflictError,
   FindingNotFoundError,
   FindingPermissionError,
   FindingValidationError,
@@ -51,7 +52,11 @@ import {
 } from '@/server/certifications';
 import { InvalidAuditTransitionError, type AuditStatus } from '@/features/audits/audit-state';
 import { InvalidProgramTransitionError, type ProgramStatus } from '@/features/audits/program-state';
-import { InvalidFindingTransitionError, type FindingStatus } from '@/features/audits/finding-state';
+import {
+  FindingNotCapaEligibleError,
+  InvalidFindingTransitionError,
+  type FindingStatus,
+} from '@/features/audits/finding-state';
 
 export interface FormState {
   ok: boolean;
@@ -78,7 +83,9 @@ function toState(error: unknown): FormState {
     error instanceof FindingNotFoundError ||
     error instanceof InvalidAuditTransitionError ||
     error instanceof InvalidProgramTransitionError ||
-    error instanceof InvalidFindingTransitionError
+    error instanceof InvalidFindingTransitionError ||
+    error instanceof FindingNotCapaEligibleError ||
+    error instanceof FindingConversionConflictError
   ) {
     return { ok: false, message: (error as Error).message };
   }

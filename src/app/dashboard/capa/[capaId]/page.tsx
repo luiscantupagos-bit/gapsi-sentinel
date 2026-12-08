@@ -112,6 +112,14 @@ export default async function CapaDetailPage({ params }: { params: Promise<{ cap
       <main className="container">
         <p>
           <Link href="/dashboard/capa">← Volver al listado</Link>
+          {detail.originFinding && (
+            <>
+              {' · '}
+              <Link href={`/dashboard/audits/findings/${detail.originFinding.id}`}>
+                Hallazgo de origen {detail.originFinding.folio}
+              </Link>
+            </>
+          )}
         </p>
         <div className="page-head">
           <h1>

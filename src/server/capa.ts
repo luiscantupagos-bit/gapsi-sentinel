@@ -214,14 +214,31 @@ function toDate(value: string | null | undefined): Date | null {
 }
 
 /** Crea una CAPA en borrador con folio automático. owner/admin/evaluator. */
-export async function createCapa(
+/**
+ * Verifica que el actor pueda registrar CAPA en la organización. Expuesto para
+ * flujos que crean la CAPA dentro de su PROPIA transacción (p. ej. la conversión
+ * atómica de hallazgo a CAPA en AUDIT-006), que deben validar el rol antes de
+ * abrir la transacción.
+ */
+export async function assertCapaCreator(organizationId: string, actorId: string): Promise<void> {
+  const role = await memberRole(organizationId, actorId);
+  if (!canCreate(role)) throw new CapaPermissionError('Tu rol no permite registrar CAPA.');
+}
+
+/**
+ * Núcleo transaccional de creación de CAPA: valida la entrada, reserva folio y
+ * crea el registro + historial DENTRO de la transacción provista. NO verifica el
+ * rol (el llamador debe haber llamado {@link assertCapaCreator}) ni abre su propia
+ * transacción, de modo que pueda componerse atómicamente con otras escrituras
+ * (conversión idempotente de hallazgo a CAPA, AUDIT-006 §12/§28). Si la
+ * transacción revierte, el folio reservado y la CAPA se deshacen juntos.
+ */
+export async function createCapaWithTx(
+  tx: Tx,
   organizationId: string,
   actorId: string,
   input: CapaInput,
 ): Promise<string> {
-  const role = await memberRole(organizationId, actorId);
-  if (!canCreate(role)) throw new CapaPermissionError('Tu rol no permite registrar CAPA.');
-
   const errors: string[] = [];
   if (!input.title?.trim()) errors.push('Falta el título.');
   if (!input.description?.trim()) errors.push('Falta la descripción.');
@@ -232,58 +249,71 @@ export async function createCapa(
   const detectedAt = toDate(input.detectedAt) ?? new Date();
   const year = detectedAt.getUTCFullYear();
 
-  return withOrgContext(organizationId, async (tx) => {
-    const folio = await nextFolio(tx, organizationId, year);
-    const capa = await tx.capa.create({
-      data: {
-        organizationId,
-        folio,
-        year,
-        title: input.title.trim(),
-        description: input.description.trim(),
-        sourceType: input.sourceType,
-        status: 'draft',
-        siteId: input.siteId || null,
-        area: input.area?.trim() || null,
-        process: input.process?.trim() || null,
-        product: input.product?.trim() || null,
-        diagnosticId: input.diagnosticId || null,
-        documentId: input.documentId || null,
-        documentVersionId: input.documentVersionId || null,
-        requirementId: input.requirementId || null,
-        findingId: input.findingId || null,
-        externalReference: input.externalReference?.trim() || null,
-        detectedAt,
-        reportedBy: actorId,
-        responsibleUserId: input.responsibleUserId || null,
-        priority: inSet(CAPA_PRIORITIES, input.priority, 'normal'),
-        severity: inSet(CAPA_SEVERITIES, input.severity, 'medium'),
-        impacts: cleanImpacts(input.impacts),
-        scope: inSet(CAPA_SCOPES, input.scope, 'point'),
-        targetDate: toDate(input.targetDate),
-        tags: [...new Set((input.tags ?? []).map((t) => t.trim()).filter(Boolean))],
-        problemWhat: input.problemWhat?.trim() || null,
-        problemWhere: input.problemWhere?.trim() || null,
-        problemWhen: input.problemWhen?.trim() || null,
-        problemWhoDetect: input.problemWhoDetect?.trim() || null,
-        problemWhoAffect: input.problemWhoAffect?.trim() || null,
-        problemHowMuch: input.problemHowMuch?.trim() || null,
-        problemHow: input.problemHow?.trim() || null,
-        conditionObserved: input.conditionObserved?.trim() || null,
-        requirementBreached: input.requirementBreached?.trim() || null,
-        objectiveEvidence: input.objectiveEvidence?.trim() || null,
-        knownScope: input.knownScope?.trim() || null,
-        knownRecurrence: input.knownRecurrence?.trim() || null,
-        relatedRefs: input.relatedRefs?.trim() || null,
-        createdBy: actorId,
-      },
-    });
-    await recordHistory(tx, organizationId, capa.id, 'created', actorId, {
-      toStatus: 'draft',
-      detail: `Folio ${folio}`,
-    });
-    return capa.id;
+  const folio = await nextFolio(tx, organizationId, year);
+  const capa = await tx.capa.create({
+    data: {
+      organizationId,
+      folio,
+      year,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      sourceType: input.sourceType,
+      status: 'draft',
+      siteId: input.siteId || null,
+      area: input.area?.trim() || null,
+      process: input.process?.trim() || null,
+      product: input.product?.trim() || null,
+      diagnosticId: input.diagnosticId || null,
+      documentId: input.documentId || null,
+      documentVersionId: input.documentVersionId || null,
+      requirementId: input.requirementId || null,
+      findingId: input.findingId || null,
+      externalReference: input.externalReference?.trim() || null,
+      detectedAt,
+      reportedBy: actorId,
+      responsibleUserId: input.responsibleUserId || null,
+      priority: inSet(CAPA_PRIORITIES, input.priority, 'normal'),
+      severity: inSet(CAPA_SEVERITIES, input.severity, 'medium'),
+      impacts: cleanImpacts(input.impacts),
+      scope: inSet(CAPA_SCOPES, input.scope, 'point'),
+      targetDate: toDate(input.targetDate),
+      tags: [...new Set((input.tags ?? []).map((t) => t.trim()).filter(Boolean))],
+      problemWhat: input.problemWhat?.trim() || null,
+      problemWhere: input.problemWhere?.trim() || null,
+      problemWhen: input.problemWhen?.trim() || null,
+      problemWhoDetect: input.problemWhoDetect?.trim() || null,
+      problemWhoAffect: input.problemWhoAffect?.trim() || null,
+      problemHowMuch: input.problemHowMuch?.trim() || null,
+      problemHow: input.problemHow?.trim() || null,
+      conditionObserved: input.conditionObserved?.trim() || null,
+      requirementBreached: input.requirementBreached?.trim() || null,
+      objectiveEvidence: input.objectiveEvidence?.trim() || null,
+      knownScope: input.knownScope?.trim() || null,
+      knownRecurrence: input.knownRecurrence?.trim() || null,
+      relatedRefs: input.relatedRefs?.trim() || null,
+      createdBy: actorId,
+    },
   });
+  await recordHistory(tx, organizationId, capa.id, 'created', actorId, {
+    toStatus: 'draft',
+    detail: `Folio ${folio}`,
+  });
+  return capa.id;
+}
+
+/**
+ * Crea una CAPA (flujo autónomo con su propia transacción). Valida el rol del
+ * actor y delega en {@link createCapaWithTx}.
+ */
+export async function createCapa(
+  organizationId: string,
+  actorId: string,
+  input: CapaInput,
+): Promise<string> {
+  await assertCapaCreator(organizationId, actorId);
+  return withOrgContext(organizationId, (tx) =>
+    createCapaWithTx(tx, organizationId, actorId, input),
+  );
 }
 
 /** Actualiza campos de una CAPA abierta. Editor (admin/responsable/creador). */
@@ -1199,8 +1229,17 @@ export async function getCapaDetail(organizationId: string, capaId: string) {
     siteDirectory(organizationId),
   ]);
   const nameOf = (id: string | null) => (id ? (members.get(id) ?? null) : null);
+  // Enlace inverso al hallazgo de origen (AUDIT-006 §24): folio para navegar de
+  // vuelta a la auditoría/hallazgo. Sólo si el back-link está establecido.
+  const originFinding = capa.findingId
+    ? await getPrisma().auditFinding.findFirst({
+        where: { id: capa.findingId, organizationId },
+        select: { id: true, folio: true, auditId: true },
+      })
+    : null;
   return {
     capa,
+    originFinding,
     siteName: capa.siteId ? (sites.get(capa.siteId) ?? null) : null,
     responsibleName: nameOf(capa.responsibleUserId),
     reporterName: nameOf(capa.reportedBy),
