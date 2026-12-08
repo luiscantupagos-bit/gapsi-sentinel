@@ -14,7 +14,6 @@ export function AnalysisActionForm({
   children,
   variant = 'ghost',
   className = 'wf-form',
-  encType,
 }: {
   action: Action;
   hidden: Record<string, string>;
@@ -22,11 +21,10 @@ export function AnalysisActionForm({
   children?: React.ReactNode;
   variant?: 'primary' | 'ghost';
   className?: string;
-  encType?: string;
 }) {
   const [state, formAction] = useActionState<FormState | null, FormData>(action, null);
   return (
-    <form action={formAction} className={className} encType={encType}>
+    <form action={formAction} className={className}>
       {Object.entries(hidden).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}

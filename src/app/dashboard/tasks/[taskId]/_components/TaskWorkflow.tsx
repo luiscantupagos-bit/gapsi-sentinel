@@ -208,7 +208,6 @@ export function TaskWorkflow({
             action={uploadTaskEvidenceAction}
             hidden={{ taskId, kind: 'evidence' }}
             button="Adjuntar evidencia"
-            encType="multipart/form-data"
           >
             <label className="field">
               <span className="field__label">Archivo</span>

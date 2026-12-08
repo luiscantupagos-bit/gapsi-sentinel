@@ -690,7 +690,6 @@ export function AnalysisEditPanel(p: Props) {
               action={uploadAnalysisEvidenceAction}
               hidden={{ ...base, entityType: 'analysis' }}
               button="Adjuntar evidencia"
-              encType="multipart/form-data"
             >
               <Field label="Archivo">
                 <input type="file" name="file" required />

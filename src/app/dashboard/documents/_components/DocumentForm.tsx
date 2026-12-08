@@ -43,7 +43,7 @@ export function DocumentForm({
   const [state, formAction] = useActionState<ActionState | null, FormData>(action, null);
 
   return (
-    <form action={formAction} className="doc-form" encType="multipart/form-data">
+    <form action={formAction} className="doc-form">
       {mode === 'edit' && <input type="hidden" name="documentId" value={initial.documentId} />}
 
       {state && !state.ok && (

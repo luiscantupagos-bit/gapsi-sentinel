@@ -49,7 +49,6 @@ function ImportPanel({ studyId }: { studyId: string }) {
             hidden={{ studyId }}
             button="Importar"
             variant="primary"
-            encType="multipart/form-data"
             className="doc-form"
           >
             <label className="field field--full">

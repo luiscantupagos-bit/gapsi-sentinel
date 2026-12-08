@@ -59,7 +59,7 @@ function Form({
 }) {
   const [state, formAction] = useActionState<FormState | null, FormData>(action, null);
   return (
-    <form action={formAction} className="wf-form" encType="multipart/form-data">
+    <form action={formAction} className="wf-form">
       {Object.entries(hidden).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
