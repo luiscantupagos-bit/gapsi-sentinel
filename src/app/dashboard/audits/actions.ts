@@ -25,6 +25,7 @@ import {
   addInterview,
   addScopeItem,
   addTeamMember,
+  completeAudit,
   createAudit,
   generateChecklist,
   setChecklistResult,
@@ -292,6 +293,20 @@ export async function addScopeAction(_p: FormState | null, fd: FormData): Promis
   return { ok: true, message: 'Elemento de alcance agregado.' };
 }
 
+export async function completeAuditAction(_p: FormState | null, fd: FormData): Promise<FormState> {
+  const session = await requireServerSession();
+  const auditId = s(fd, 'auditId');
+  try {
+    await completeAudit(session.organizationId, session.userId, auditId, {
+      conclusion: fd.has('conclusion') ? opt(fd, 'conclusion') : undefined,
+    });
+  } catch (e) {
+    return toState(e);
+  }
+  revAudit(auditId);
+  return { ok: true, message: 'Auditoría completada.' };
+}
+
 export async function generateChecklistAction(
   _p: FormState | null,
   fd: FormData,
@@ -318,6 +333,10 @@ export async function setResultAction(_p: FormState | null, fd: FormData): Promi
       foundEvidence: fd.has('foundEvidence') ? opt(fd, 'foundEvidence') : undefined,
       expectedEvidence: fd.has('expectedEvidence') ? opt(fd, 'expectedEvidence') : undefined,
       comment: fd.has('comment') ? opt(fd, 'comment') : undefined,
+      fieldVerificationRequired: fd.has('fieldVerificationRequired')
+        ? s(fd, 'fieldVerificationRequired') === 'true'
+        : undefined,
+      privateNotes: fd.has('privateNotes') ? opt(fd, 'privateNotes') : undefined,
     });
   } catch (e) {
     return toState(e);

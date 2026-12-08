@@ -1375,6 +1375,7 @@ export async function getExecutionData(organizationId: string, auditId: string) 
       foundEvidence: item?.foundEvidence ?? null,
       comment: item?.comment ?? null,
       fieldVerificationRequired: item?.fieldVerificationRequired ?? false,
+      privateNotes: item?.privateNotes ?? null,
       evidenceCount: item ? (evByItem.get(item.id) ?? 0) : 0,
     };
   });
