@@ -14,6 +14,8 @@ import type {
   WorkspaceFinding,
   WorkspaceEvidence,
   WorkspaceTransition,
+  WorkspaceAttention,
+  WorkspaceFindingSummary,
 } from '@/server/audit-workspace';
 
 export type {
@@ -23,6 +25,8 @@ export type {
   WorkspaceFinding,
   WorkspaceEvidence,
   WorkspaceTransition,
+  WorkspaceAttention,
+  WorkspaceFindingSummary,
 };
 
 /** Pestañas del workspace. */

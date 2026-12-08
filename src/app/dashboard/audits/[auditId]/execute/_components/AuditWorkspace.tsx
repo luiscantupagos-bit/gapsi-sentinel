@@ -295,7 +295,12 @@ export function AuditWorkspace({ data }: { data: AuditWorkspaceData }) {
         ))}
 
       {tab === 'findings' && (
-        <AuditFindingsView findings={filteredFindings} onOpenFinding={setDrawerFindingId} />
+        <AuditFindingsView
+          findings={filteredFindings}
+          summary={data.findingSummary}
+          attention={data.attention}
+          onOpenFinding={setDrawerFindingId}
+        />
       )}
       {tab === 'evidence' && <AuditEvidenceView evidence={filteredEvidence} />}
       {tab === 'pending' && (

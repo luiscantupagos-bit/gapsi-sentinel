@@ -15,7 +15,7 @@ import {
   FindingStatusBadge,
   severityLabel,
 } from '../../../_components/AuditBits';
-import { capaHref, findingHref, type WorkspaceFinding } from './workspace-shared';
+import { capaHref, findingHref, fmtDate, type WorkspaceFinding } from './workspace-shared';
 import { WorkspaceActionForm } from './WorkspaceActionForm';
 import { convertFindingToCapaAction } from '../../../actions';
 
@@ -116,7 +116,28 @@ export function AuditFindingDrawer({
             <dt>Requisito</dt>
             <dd className="mono">{finding.requirementCode ?? 'No asociado a un requisito'}</dd>
           </div>
+          <div>
+            <dt>Registrado</dt>
+            <dd>{fmtDate(finding.createdAt) ?? '—'}</dd>
+          </div>
         </dl>
+
+        {finding.description?.trim() && (
+          <div className="aw-drawer__section">
+            <h3 className="aw-drawer__subtitle">Descripción</h3>
+            <p className="small">{finding.description}</p>
+          </div>
+        )}
+        <div className="aw-drawer__section">
+          <h3 className="aw-drawer__subtitle">Evidencia objetiva</h3>
+          {finding.objectiveEvidence?.trim() ? (
+            <p className="small">{finding.objectiveEvidence}</p>
+          ) : (
+            <p className="aw-note aw-note--warning small" role="note">
+              Sin evidencia objetiva registrada. Un hallazgo debería sustentarse en evidencia.
+            </p>
+          )}
+        </div>
 
         <div className="aw-drawer__actions">
           <Link className="button button--ghost" href={findingHref(finding.id)}>
@@ -127,7 +148,8 @@ export function AuditFindingDrawer({
               Ver CAPA vinculada
             </Link>
           ) : (
-            canAct && (
+            canAct &&
+            finding.capaEligibility !== 'not_applicable' && (
               <WorkspaceActionForm
                 action={convertFindingToCapaAction}
                 hidden={{ findingId: finding.id }}
@@ -137,6 +159,16 @@ export function AuditFindingDrawer({
             )
           )}
         </div>
+        {!finding.capaId && finding.capaEligibility === 'not_applicable' && (
+          <p className="muted small" role="note">
+            Esta clasificación (fortaleza o evidencia insuficiente) no es convertible a CAPA.
+          </p>
+        )}
+        {!finding.capaId && finding.capaEligibility === 'required' && (
+          <p className="aw-note aw-note--warning small" role="note">
+            No conformidad sin CAPA: requiere una acción correctiva.
+          </p>
+        )}
 
         <p className="muted small">
           El detalle completo (descripción, evidencia, relaciones, historial y seguimiento) y la

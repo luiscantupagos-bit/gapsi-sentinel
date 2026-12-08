@@ -35,6 +35,12 @@ import {
   canTransitionAudit,
   type AuditStatus,
 } from '@/features/audits/audit-state';
+import {
+  capaEligibility,
+  isFindingOpen,
+  type FindingClassification,
+  type FindingStatus,
+} from '@/features/audits/finding-state';
 
 export class AuditWorkspaceNotFoundError extends Error {
   constructor() {
@@ -78,12 +84,39 @@ export interface WorkspaceFinding {
   readonly id: string;
   readonly folio: string;
   readonly title: string;
+  readonly description: string | null;
+  readonly objectiveEvidence: string | null;
   readonly classification: string;
   readonly severity: string;
   readonly status: string;
   readonly capaId: string | null;
   readonly requirementCode: string | null;
   readonly sectionCode: string | null;
+  readonly createdAt: string;
+  /** Política de elegibilidad para CAPA (universal, no normativa). */
+  readonly capaEligibility: 'required' | 'optional' | 'not_applicable';
+}
+
+/** Alerta de consistencia derivada de datos reales (AUDIT-006 §17). */
+export interface WorkspaceAttention {
+  readonly kind:
+    | 'nc_without_finding'
+    | 'nc_without_capa'
+    | 'finding_without_evidence'
+    | 'open_finding_on_closed_audit';
+  readonly message: string;
+  readonly findingId: string | null;
+  readonly requirementCode: string | null;
+}
+
+/** Resumen de hallazgos del workspace (AUDIT-006 §16). */
+export interface WorkspaceFindingSummary {
+  readonly total: number;
+  readonly open: number;
+  readonly withCapa: number;
+  /** No conformidades (mayor/menor) sin CAPA vinculada. */
+  readonly ncWithoutCapa: number;
+  readonly byClassification: Readonly<Record<string, number>>;
 }
 
 export interface WorkspaceEvidence {
@@ -138,6 +171,9 @@ export interface AuditWorkspaceData {
   readonly hasCompliance: boolean;
   readonly sections: readonly WorkspaceSection[];
   readonly findings: readonly WorkspaceFinding[];
+  readonly findingSummary: WorkspaceFindingSummary;
+  /** Alertas de consistencia (NC sin hallazgo, NC sin CAPA, etc.), sin inventar. */
+  readonly attention: readonly WorkspaceAttention[];
   readonly evidence: readonly WorkspaceEvidence[];
   readonly totals: {
     readonly requirements: number;
@@ -236,11 +272,14 @@ export async function getAuditWorkspace(
         id: true,
         folio: true,
         title: true,
+        description: true,
+        objectiveEvidence: true,
         classification: true,
         severity: true,
         status: true,
         capaId: true,
         snapshotId: true,
+        createdAt: true,
       },
     }),
     prisma.auditEvidence.findMany({
@@ -270,12 +309,16 @@ export async function getAuditWorkspace(
       id: f.id,
       folio: f.folio,
       title: f.title,
+      description: f.description,
+      objectiveEvidence: f.objectiveEvidence,
       classification: f.classification,
       severity: f.severity,
       status: f.status,
       capaId: f.capaId,
       requirementCode: code,
       sectionCode: f.snapshotId ? (snapshotToSection.get(f.snapshotId) ?? null) : null,
+      createdAt: f.createdAt.toISOString(),
+      capaEligibility: capaEligibility(f.classification as FindingClassification),
     };
   });
 
@@ -382,9 +425,66 @@ export async function getAuditWorkspace(
   ).map((t) => ({ to: t, label: AUDIT_STATUS_LABEL[t] }));
 
   const pending = exec.rows.filter((r) => r.result === 'no_evaluado').length;
-  const openFindings = findings.filter(
-    (f) => f.status !== 'closed' && f.status !== 'effective',
+  const openFindings = findings.filter((f) => isFindingOpen(f.status as FindingStatus)).length;
+
+  // Resumen de hallazgos (§16) — recuentos deterministas sobre datos cargados.
+  const byClassification: Record<string, number> = {};
+  for (const f of findings)
+    byClassification[f.classification] = (byClassification[f.classification] ?? 0) + 1;
+  const ncWithoutCapa = findings.filter(
+    (f) => f.capaEligibility === 'required' && !f.capaId,
   ).length;
+  const findingSummary: WorkspaceFindingSummary = {
+    total: findings.length,
+    open: openFindings,
+    withCapa: findings.filter((f) => f.capaId).length,
+    ncWithoutCapa,
+    byClassification,
+  };
+
+  // Alertas de consistencia (§17) — SOLO sobre hechos reales, nunca inventadas.
+  const attention: WorkspaceAttention[] = [];
+  const auditClosed = detail.audit.readOnly;
+  // (a) Requisito «No cumple» sin ningún hallazgo registrado (§5/§23).
+  for (const r of exec.rows) {
+    if (r.result === 'no_conforme' && (findingCountByCode.get(r.requirementCode) ?? 0) === 0) {
+      attention.push({
+        kind: 'nc_without_finding',
+        message: `Requisito ${r.requirementCode}: no cumple sin hallazgo registrado.`,
+        findingId: null,
+        requirementCode: r.requirementCode,
+      });
+    }
+  }
+  for (const f of findings) {
+    // (b) No conformidad (mayor/menor) sin CAPA vinculada.
+    if (f.capaEligibility === 'required' && !f.capaId && isFindingOpen(f.status as FindingStatus)) {
+      attention.push({
+        kind: 'nc_without_capa',
+        message: `Hallazgo ${f.folio}: no conformidad sin CAPA.`,
+        findingId: f.id,
+        requirementCode: f.requirementCode,
+      });
+    }
+    // (c) Hallazgo sin evidencia objetiva registrada.
+    if (!f.objectiveEvidence?.trim()) {
+      attention.push({
+        kind: 'finding_without_evidence',
+        message: `Hallazgo ${f.folio}: sin evidencia objetiva registrada.`,
+        findingId: f.id,
+        requirementCode: f.requirementCode,
+      });
+    }
+    // (d) Hallazgo abierto en una auditoría cerrada/solo lectura.
+    if (auditClosed && isFindingOpen(f.status as FindingStatus)) {
+      attention.push({
+        kind: 'open_finding_on_closed_audit',
+        message: `Hallazgo ${f.folio}: abierto con la auditoría cerrada.`,
+        findingId: f.id,
+        requirementCode: f.requirementCode,
+      });
+    }
+  }
 
   return {
     audit: {
@@ -417,6 +517,8 @@ export async function getAuditWorkspace(
     hasCompliance,
     sections,
     findings,
+    findingSummary,
+    attention,
     evidence,
     totals: {
       requirements: exec.rows.length,

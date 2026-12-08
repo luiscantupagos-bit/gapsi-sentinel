@@ -115,6 +115,12 @@ export function AuditRequirementCard({
       {/* Hallazgos del requisito */}
       <section className="aw-reqfindings">
         <h4>Hallazgos ({findings.length})</h4>
+        {r.result === 'no_conforme' && findings.length === 0 && (
+          <p className="aw-note aw-note--danger small" role="alert">
+            Requisito no conforme sin hallazgo registrado. Documenta el hallazgo para sustentar el
+            resultado.
+          </p>
+        )}
         {findings.length === 0 ? (
           <p className="muted small">Sin hallazgos registrados para este requisito.</p>
         ) : (
