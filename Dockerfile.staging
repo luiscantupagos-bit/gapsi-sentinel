@@ -1,12 +1,12 @@
-# C3 Sentinel — imagen de STAGING (acceso privado remoto).
+# C3 Sentinel — imagen de STAGING remoto (acceso privado), COMPILADA.
 #
-# Corre la app en MODO DESARROLLO (`next dev`) de forma deliberada:
-# el único proveedor de autenticación es `dev` y `selectProvider()` lanza error
-# bajo NODE_ENV=production (ver src/features/auth/index.ts). El proveedor real es
-# PLATFORM-003 (futuro). La verdadera barrera de acceso remoto es el Basic Auth
-# de Caddy + HTTPS (ver deploy/Caddyfile.staging y docs/operations/sentinel-remote-staging.md).
+# Corre la app como build de PRODUCCIÓN (`next build` + `next start`), NO en modo
+# desarrollo. El entorno lógico es `staging` (APP_ENV=staging): el adaptador de
+# auth `dev` (simulado) se permite solo en staging y se rechaza en producción real
+# (ver src/features/auth/index.ts). El proveedor real es PLATFORM-003 (futuro).
+# La barrera de acceso remoto es el Basic Auth del middleware + HTTPS de Railway.
 #
-# Datos sintéticos únicamente. No es una imagen de producción.
+# Datos sintéticos / de revisión. No es una imagen de producción real.
 
 FROM node:24-bookworm-slim
 
@@ -18,6 +18,8 @@ RUN apt-get update \
 WORKDIR /app
 
 # Instalar dependencias de forma reproducible aprovechando la caché de capas.
+# (NODE_ENV aún no es production, por lo que se instalan las devDependencies que
+# `next build` necesita.)
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
 RUN npm ci
@@ -28,15 +30,20 @@ COPY . .
 # Prisma Client (el engine necesita openssl ya instalado arriba).
 RUN npx prisma generate
 
-# Carpeta de almacenamiento local (se monta un volumen persistente en compose).
+# Build de producción (compila .next). `next build` corre en modo producción.
+RUN npm run build
+
+# Carpeta de almacenamiento local (se monta un volumen persistente).
 RUN mkdir -p /app/storage/documents
 
-ENV NODE_ENV=development
+# Runtime: producción con entorno lógico staging (habilita el login demo en el
+# servidor compilado; ver selectProvider/resolveEnvScope).
+ENV NODE_ENV=production
+ENV APP_ENV=staging
 ENV PORT=3000
 EXPOSE 3000
 
-# Arranque: migraciones -> seed demo (idempotente) -> next dev. Ver el script.
-# En docker-compose (VPS) las migraciones/seed las orquesta scripts/deploy-staging.sh;
-# en Railway el arranque usa este CMD, por eso la secuencia se hornea aquí.
+# Arranque: migraciones (aplica las existentes; no crea nuevas) -> next start.
+# SIN seed: los datos existentes NO se vuelven a sembrar. Railway usa este CMD.
 RUN chmod +x ./scripts/railway-start.sh
 CMD ["sh", "./scripts/railway-start.sh"]
