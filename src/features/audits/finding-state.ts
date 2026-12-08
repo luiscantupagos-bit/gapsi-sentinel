@@ -60,6 +60,46 @@ export function requiresFollowUp(c: FindingClassification): boolean {
   return c === 'major_nc' || c === 'minor_nc' || c === 'observation';
 }
 
+/**
+ * Política de ELEGIBILIDAD para CAPA por clasificación (AUDIT-006 §12.1). Es
+ * universal: NO depende de ninguna norma comercial (no se codifica ISO 9001).
+ * - `required`   → no conformidad (mayor/menor): exige acción correctiva.
+ * - `optional`   → observación / oportunidad de mejora: puede gestionarse como
+ *   CAPA si el equipo lo decide, pero el sistema NO la crea automáticamente.
+ * - `not_applicable` → fortaleza / evidencia insuficiente: no representan una
+ *   acción correctiva; no son convertibles a CAPA.
+ */
+export type CapaEligibility = 'required' | 'optional' | 'not_applicable';
+
+export function capaEligibility(c: FindingClassification): CapaEligibility {
+  switch (c) {
+    case 'major_nc':
+    case 'minor_nc':
+      return 'required';
+    case 'observation':
+    case 'improvement':
+      return 'optional';
+    default:
+      return 'not_applicable'; // strength, insufficient_evidence
+  }
+}
+
+export const CAPA_ELIGIBILITY_LABEL: Record<CapaEligibility, string> = {
+  required: 'Requiere CAPA',
+  optional: 'CAPA opcional',
+  not_applicable: 'No convertible a CAPA',
+};
+
+/** Se lanza al intentar convertir a CAPA un hallazgo no convertible (§12.1). */
+export class FindingNotCapaEligibleError extends Error {
+  constructor() {
+    super(
+      'Esta clasificación de hallazgo no es convertible a CAPA: solo las no conformidades, observaciones u oportunidades de mejora pueden generar una acción correctiva.',
+    );
+    this.name = 'FindingNotCapaEligibleError';
+  }
+}
+
 const ALLOWED: Record<FindingStatus, readonly FindingStatus[]> = {
   open: ['correction_in_progress', 'capa_open', 'closed'],
   correction_in_progress: ['pending_verification', 'capa_open', 'closed'],
