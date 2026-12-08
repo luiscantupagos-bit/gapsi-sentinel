@@ -10,6 +10,7 @@
  * `where { organizationId }` (coherente con RLS); no abre transacciones.
  */
 import { getPrisma } from './db';
+import { checkPreparationIntegrity } from './audits';
 import {
   computeExecutionScore,
   readScoringConfig,
@@ -72,6 +73,10 @@ export async function getAuditScore(
     select: { id: true },
   });
   if (!audit) throw new AuditScoreNotFoundError();
+  // Guarda de integridad (AUDIT-003 §9): no puntuar una preparación parcial,
+  // inconsistente o de otra versión como si fuera válida. `empty` y `complete`
+  // continúan; parcial/inconsistente/cross-version lanza AuditPreparationIntegrityError.
+  await checkPreparationIntegrity(prisma, organizationId, auditId);
   const { rows, templateVersionId } = await loadExecutionRows(organizationId, auditId);
   let scoringJson: unknown = null;
   if (templateVersionId) {

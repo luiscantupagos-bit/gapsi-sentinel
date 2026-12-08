@@ -11,7 +11,9 @@
 import { describe, expect, it } from 'vitest';
 import { db, hasDb, newId, seedOrgWithPublishedTemplate } from './_helpers';
 import {
+  AuditPreparationIntegrityError,
   AuditValidationError,
+  checkPreparationIntegrity,
   completeAudit,
   createAudit,
   generateChecklist,
@@ -371,5 +373,179 @@ describe.skipIf(!hasDb)('AUDIT-003 — aislamiento por organización', () => {
     await expect(getAuditExecutionSummary(b.orgId, auditId)).rejects.toBeInstanceOf(
       AuditScoreNotFoundError,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// INTEGRIDAD DE PREPARACIÓN (cierre AUDIT-003): EXPECTED vs ACTUAL, 1:1,
+// detección de parcial / inconsistente / otra versión. Los estados corruptos se
+// construyen por inserción directa (owner) porque los servicios no los producen
+// y los snapshots/items son no-borrables.
+// ---------------------------------------------------------------------------
+
+async function versionReqs(versionId: string) {
+  return db().templateRequirement.findMany({
+    where: { templateVersionId: versionId },
+    orderBy: { position: 'asc' },
+    select: { id: true, code: true, title: true, isCritical: true },
+  });
+}
+
+async function insertSnapshot(
+  orgId: string,
+  auditId: string,
+  versionId: string,
+  req: { id: string; code: string; title: string; isCritical: boolean },
+  sequence: number,
+  withItem = true,
+): Promise<string> {
+  const snap = await db().auditRequirementSnapshot.create({
+    data: {
+      organizationId: orgId,
+      auditId,
+      templateVersionId: versionId,
+      requirementId: req.id,
+      requirementCode: req.code,
+      requirementTitle: req.title,
+      isCritical: req.isCritical,
+      sequence,
+    },
+  });
+  if (withItem) {
+    await db().auditChecklistItem.create({
+      data: { organizationId: orgId, auditId, snapshotId: snap.id, result: 'no_evaluado' },
+    });
+  }
+  return snap.id;
+}
+
+async function bareAudit(orgId: string, userId: string): Promise<string> {
+  return createAudit(orgId, userId, {
+    title: 'Integridad',
+    scope: 's',
+    criteria: 'c',
+    leadAuditorUserId: userId,
+  });
+}
+
+describe.skipIf(!hasDb)('AUDIT-003 — integridad de preparación', () => {
+  it('A · 0 snapshots / 0 items → prepara completa', async () => {
+    const fx = await seedOrgWithPublishedTemplate(db());
+    const versionId = await importScoringVersion(fx.orgId, fx.userId, 'organization');
+    const auditId = await bareAudit(fx.orgId, fx.userId);
+    const check = await checkPreparationIntegrity(db(), fx.orgId, auditId);
+    expect(check.status).toBe('empty');
+    const n = await generateChecklist(fx.orgId, fx.userId, auditId, {
+      templateVersionId: versionId,
+    });
+    expect(n).toBe(3);
+    const after = await checkPreparationIntegrity(db(), fx.orgId, auditId);
+    expect(after.status).toBe('complete');
+    expect(after.count).toBe(3);
+  });
+
+  it('B · preparar dos veces → mismo número de snapshots/items (idempotente)', async () => {
+    const fx = await seedOrgWithPublishedTemplate(db());
+    const versionId = await importScoringVersion(fx.orgId, fx.userId, 'organization');
+    const auditId = await bareAudit(fx.orgId, fx.userId);
+    await generateChecklist(fx.orgId, fx.userId, auditId, { templateVersionId: versionId });
+    await generateChecklist(fx.orgId, fx.userId, auditId, { templateVersionId: versionId });
+    expect(
+      await db().auditRequirementSnapshot.count({ where: { auditId, organizationId: fx.orgId } }),
+    ).toBe(3);
+    expect(
+      await db().auditChecklistItem.count({ where: { auditId, organizationId: fx.orgId } }),
+    ).toBe(3);
+  });
+
+  it('C · preparación parcial (2 de 3) → prepare, score y complete rechazan', async () => {
+    const fx = await seedOrgWithPublishedTemplate(db());
+    const versionId = await importScoringVersion(fx.orgId, fx.userId, 'organization');
+    const reqs = await versionReqs(versionId);
+    const auditId = await bareAudit(fx.orgId, fx.userId);
+    await insertSnapshot(fx.orgId, auditId, versionId, reqs[0]!, 1);
+    await insertSnapshot(fx.orgId, auditId, versionId, reqs[1]!, 2);
+    // H + I + prepare: todos rechazan la preparación parcial.
+    await expect(
+      generateChecklist(fx.orgId, fx.userId, auditId, { templateVersionId: versionId }),
+    ).rejects.toBeInstanceOf(AuditPreparationIntegrityError);
+    await expect(getAuditScore(fx.orgId, auditId)).rejects.toBeInstanceOf(
+      AuditPreparationIntegrityError,
+    );
+    await expect(completeAudit(fx.orgId, fx.userId, auditId)).rejects.toBeInstanceOf(
+      AuditPreparationIntegrityError,
+    );
+  });
+
+  it('D · snapshot sin checklist item → rechaza', async () => {
+    const fx = await seedOrgWithPublishedTemplate(db());
+    const versionId = await importScoringVersion(fx.orgId, fx.userId, 'organization');
+    const reqs = await versionReqs(versionId);
+    const auditId = await bareAudit(fx.orgId, fx.userId);
+    await insertSnapshot(fx.orgId, auditId, versionId, reqs[0]!, 1, true);
+    await insertSnapshot(fx.orgId, auditId, versionId, reqs[1]!, 2, true);
+    await insertSnapshot(fx.orgId, auditId, versionId, reqs[2]!, 3, false); // sin item
+    await expect(getAuditScore(fx.orgId, auditId)).rejects.toMatchObject({ reason: 'partial' });
+  });
+
+  it('E · snapshot/item de un requisito ajeno → inconsistente', async () => {
+    const fx = await seedOrgWithPublishedTemplate(db());
+    const versionId = await importScoringVersion(fx.orgId, fx.userId, 'organization');
+    const otherVersion = await importScoringVersion(fx.orgId, fx.userId, 'organization');
+    const reqs = await versionReqs(versionId);
+    const foreign = (await versionReqs(otherVersion))[0]!;
+    const auditId = await bareAudit(fx.orgId, fx.userId);
+    for (let i = 0; i < reqs.length; i++)
+      await insertSnapshot(fx.orgId, auditId, versionId, reqs[i]!, i + 1);
+    // Extra snapshot con requisito que NO pertenece a la versión ligada.
+    await insertSnapshot(fx.orgId, auditId, versionId, foreign, 4);
+    await expect(getAuditScore(fx.orgId, auditId)).rejects.toMatchObject({
+      reason: 'inconsistent',
+    });
+  });
+
+  it('F · counts iguales pero requisito equivocado → inconsistente', async () => {
+    const fx = await seedOrgWithPublishedTemplate(db());
+    const versionId = await importScoringVersion(fx.orgId, fx.userId, 'organization');
+    const otherVersion = await importScoringVersion(fx.orgId, fx.userId, 'organization');
+    const reqs = await versionReqs(versionId);
+    const foreign = (await versionReqs(otherVersion))[0]!;
+    const auditId = await bareAudit(fx.orgId, fx.userId);
+    // 3 snapshots (= expected count) pero uno con requisito ajeno.
+    await insertSnapshot(fx.orgId, auditId, versionId, reqs[0]!, 1);
+    await insertSnapshot(fx.orgId, auditId, versionId, reqs[1]!, 2);
+    await insertSnapshot(fx.orgId, auditId, versionId, foreign, 3);
+    await expect(getAuditScore(fx.orgId, auditId)).rejects.toBeInstanceOf(
+      AuditPreparationIntegrityError,
+    );
+  });
+
+  it('G · snapshots de otra TemplateVersion → prepare rechaza (cross_version)', async () => {
+    const fx = await seedOrgWithPublishedTemplate(db());
+    const versionA = await importScoringVersion(fx.orgId, fx.userId, 'organization');
+    const versionB = await importScoringVersion(fx.orgId, fx.userId, 'organization');
+    const reqsB = await versionReqs(versionB);
+    const auditId = await bareAudit(fx.orgId, fx.userId);
+    for (let i = 0; i < reqsB.length; i++)
+      await insertSnapshot(fx.orgId, auditId, versionB, reqsB[i]!, i + 1);
+    await expect(
+      generateChecklist(fx.orgId, fx.userId, auditId, { templateVersionId: versionA }),
+    ).rejects.toMatchObject({ reason: 'cross_version' });
+  });
+
+  it('J · preparación normal completa sigue funcionando (score y complete)', async () => {
+    const fx = await seedOrgWithPublishedTemplate(db());
+    const versionId = await importScoringVersion(fx.orgId, fx.userId, 'organization');
+    const { auditId, items } = await makeAudit(fx.orgId, fx.userId, versionId);
+    for (const r of items)
+      await setChecklistResult(fx.orgId, fx.userId, r.checklistItemId!, { result: 'conforme' });
+    const score = await getAuditScore(fx.orgId, auditId);
+    expect(score.overall.compliancePct).toBe(100);
+    await transitionAudit(fx.orgId, fx.userId, auditId, 'planned');
+    await transitionAudit(fx.orgId, fx.userId, auditId, 'in_progress');
+    await transitionAudit(fx.orgId, fx.userId, auditId, 'report_drafting');
+    await transitionAudit(fx.orgId, fx.userId, auditId, 'under_review');
+    const final = await completeAudit(fx.orgId, fx.userId, auditId);
+    expect(final.overall.compliancePct).toBe(100);
   });
 });
