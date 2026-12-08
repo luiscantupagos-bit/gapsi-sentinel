@@ -47,6 +47,10 @@ import {
   ISO_9001_2015_PACKAGE,
   ISO_9001_2015_SOURCE_METADATA,
 } from '../src/framework-packages/iso9001';
+import {
+  DEMO_TRANSITION_V1_PACKAGE,
+  DEMO_TRANSITION_V2_PACKAGE,
+} from '../src/features/audit-engine';
 
 const prisma = new PrismaClient();
 
@@ -2757,6 +2761,24 @@ async function seedFrameworkPackages(): Promise<void> {
 }
 
 /**
+ * AUDIT-008: marco MAESTRO de DEMOSTRACIÓN con dos ediciones (rev-2015 → rev-2026)
+ * para que la comparación de versiones (transition mapping) sea demostrable de
+ * extremo a extremo. Idempotente (el importer reutiliza versiones ya publicadas).
+ * NO es una norma real.
+ */
+async function seedFrameworkTransitionDemo(): Promise<void> {
+  const v1 = await importFrameworkPackage(DEMO_TRANSITION_V1_PACKAGE, {
+    scope: 'master',
+    createdBy: USER_A,
+  });
+  const v2 = await importFrameworkPackage(DEMO_TRANSITION_V2_PACKAGE, {
+    scope: 'master',
+    createdBy: USER_A,
+  });
+  console.log(`  · Marco demo de transición (${v1.action} rev-2015, ${v2.action} rev-2026).`);
+}
+
+/**
  * Datos demo de auditorías (TASK-010). Idempotente (early-return por el primer
  * programa). Cubre programas, auditorías en varios estados, checklist con
  * snapshot inmutable desde la versión publicada, hallazgos y certificaciones.
@@ -4458,6 +4480,7 @@ async function main(): Promise<void> {
   // DOC-003: tras las tareas fijas (folios avanzados), activa el Programa oficial.
   await seedProgramExecution();
   await seedFrameworkPackages();
+  await seedFrameworkTransitionDemo();
   await seedAudits();
   await seedEventsAndKpis();
   await seedDataStudy();
