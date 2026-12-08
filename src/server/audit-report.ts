@@ -151,9 +151,13 @@ export async function buildAuditFormalReport(
   const effByCapa = new Map<string, string>();
   for (const r of reviews) if (!effByCapa.has(r.capaId)) effByCapa.set(r.capaId, r.conclusion);
 
-  // Nombres de responsables de CAPA (en bloque).
+  // Nombres de usuarios en bloque (responsables de CAPA + autor de evidencia).
   const ownerIds = [
-    ...new Set(capas.map((c) => c.responsibleUserId).filter((x): x is string => Boolean(x))),
+    ...new Set(
+      [...capas.map((c) => c.responsibleUserId), ...ws.evidence.map((e) => e.capturedBy)].filter(
+        (x): x is string => Boolean(x),
+      ),
+    ),
   ];
   const ownerNames = ownerIds.length
     ? new Map(
@@ -221,7 +225,10 @@ export async function buildAuditFormalReport(
       compliancePct: overall?.compliancePct ?? null,
       requirements: ws.totals.requirements,
       evaluated: overall?.evaluated ?? 0,
-      pending: ws.totals.pending,
+      // AUDIT-009: `pending` del MISMO motor de score que `evaluated`/`notApplicable`
+      // (no el conteo crudo de `no_evaluado`), para que evaluados+pendientes+NA
+      // cuadren con el total aun con estados `verificacion_campo`/`evidencia_insuficiente`.
+      pending: overall?.pending ?? ws.totals.pending,
       notApplicable: overall?.notApplicable ?? 0,
       conforming: overall?.conforming ?? 0,
       partial: overall?.partial ?? 0,
@@ -280,8 +287,9 @@ export async function buildAuditFormalReport(
       source: e.source,
       requirementCode: e.requirementCode,
       reference: evidenceReference(e),
-      // DATA-GAP: AuditEvidence no registra el autor; se omite (sin migración).
-      addedBy: null,
+      // AUDIT-009: el autor (capturedBy) SÍ se persiste; se resuelve su nombre en
+      // bloque junto a los responsables de CAPA (sin consulta extra, sin migración).
+      addedBy: e.capturedBy ? (ownerNames.get(e.capturedBy) ?? null) : null,
       addedAt: e.createdAt.slice(0, 10),
     })),
     capas: capas.map((c) => ({

@@ -134,11 +134,13 @@ export function AuditGuidancePanel({
         note="Preguntas de apoyo para la entrevista. No se puntúan ni son un segundo checklist."
       />
 
-      {/* §14 — Nota sectorial, separada y sin impacto en el puntaje */}
+      {/* §14 — Nota sectorial, separada y sin impacto en el puntaje. AUDIT-009:
+          etiqueta agnóstica del marco (el panel debe servir a cualquier
+          FrameworkVersion, no sólo ISO 9001). */}
       {guidance.sectorNotes && (
         <section className="aw-sector" role="note">
           <h4 className="aw-sector__title">
-            Nota sectorial — no forma parte del requisito ISO 9001
+            Nota sectorial — complementaria, no forma parte del requisito
           </h4>
           <p>{guidance.sectorNotes}</p>
         </section>

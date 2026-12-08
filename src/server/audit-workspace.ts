@@ -131,6 +131,7 @@ export interface WorkspaceEvidence {
   readonly recordId: string | null;
   readonly fileId: string | null;
   readonly externalRef: string | null;
+  readonly capturedBy: string | null;
 }
 
 export interface WorkspaceTransition {
@@ -297,6 +298,7 @@ export async function getAuditWorkspace(
         interviewId: true,
         fileId: true,
         externalRef: true,
+        capturedBy: true,
       },
     }),
   ]);
@@ -337,6 +339,7 @@ export async function getAuditWorkspace(
       recordId: null,
       fileId: e.fileId,
       externalRef: e.externalRef,
+      capturedBy: e.capturedBy,
     };
   });
 
