@@ -50,20 +50,20 @@ Aislamiento por organización: `getAuditDetail`/`getExecutionData` usan
 
 ## Componentes (universales)
 
-| Componente | Rol |
-|---|---|
-| `AuditWorkspace` | Orquestador: encabezado, pestañas, búsqueda/filtros, layout, drawer. |
-| `AuditExecutiveSummary` | Progreso **vs** cumplimiento (distintos), distribución real, métricas, resumen por sección clickeable. |
-| `AuditSectionNav` | Índice por secciones/requisitos desde snapshots (sin hardcode), punto de estado (glifo+color). |
-| `AuditRequirementCard` | Tarjeta central: identidad, estado, evaluación, guía, evidencia, hallazgos. |
-| `AuditRequirementEvalForm` | Control segmentado (radios nativos, `role="radiogroup"`) + captura. |
-| `AuditGuidancePanel` | Qué exige (paráfrasis técnica) · info documentada · guía del auditor · evidencia sugerida · preguntas · **nota sectorial separada**. |
-| `AuditEvidencePanel` | Lista + alta de evidencia (reutiliza documentos/fuente externa). |
-| `AuditFindingForm` | Alta de hallazgo (taxonomía existente); **nunca** auto-crea; sólo sugiere. |
-| `AuditFindingDrawer` | `role="dialog"`, foco atrapado, Escape, retorno de foco; convertir a CAPA idempotente + enlaces. |
-| `AuditStateActions` | Transiciones válidas + «Completar» (readiness real del servidor). |
-| `AuditFindingsView` / `AuditEvidenceView` / `AuditPendingView` | Pestañas de hallazgos/evidencia/pendientes. |
-| `WorkspaceActionForm` | Envoltura de server action: al confirmar (`state.ok`) hace `router.refresh()`. |
+| Componente                                                     | Rol                                                                                                                                  |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `AuditWorkspace`                                               | Orquestador: encabezado, pestañas, búsqueda/filtros, layout, drawer.                                                                 |
+| `AuditExecutiveSummary`                                        | Progreso **vs** cumplimiento (distintos), distribución real, métricas, resumen por sección clickeable.                               |
+| `AuditSectionNav`                                              | Índice por secciones/requisitos desde snapshots (sin hardcode), punto de estado (glifo+color).                                       |
+| `AuditRequirementCard`                                         | Tarjeta central: identidad, estado, evaluación, guía, evidencia, hallazgos.                                                          |
+| `AuditRequirementEvalForm`                                     | Control segmentado (radios nativos, `role="radiogroup"`) + captura.                                                                  |
+| `AuditGuidancePanel`                                           | Qué exige (paráfrasis técnica) · info documentada · guía del auditor · evidencia sugerida · preguntas · **nota sectorial separada**. |
+| `AuditEvidencePanel`                                           | Lista + alta de evidencia (reutiliza documentos/fuente externa).                                                                     |
+| `AuditFindingForm`                                             | Alta de hallazgo (taxonomía existente); **nunca** auto-crea; sólo sugiere.                                                           |
+| `AuditFindingDrawer`                                           | `role="dialog"`, foco atrapado, Escape, retorno de foco; convertir a CAPA idempotente + enlaces.                                     |
+| `AuditStateActions`                                            | Transiciones válidas + «Completar» (readiness real del servidor).                                                                    |
+| `AuditFindingsView` / `AuditEvidenceView` / `AuditPendingView` | Pestañas de hallazgos/evidencia/pendientes.                                                                                          |
+| `WorkspaceActionForm`                                          | Envoltura de server action: al confirmar (`state.ok`) hace `router.refresh()`.                                                       |
 
 ## Fuente de verdad y actualización en vivo
 
