@@ -41,6 +41,12 @@ import { labelOf, DOCUMENT_TYPES } from '../src/features/documents/catalog';
 import { deviationPercentFormula } from '../src/features/studies/formula';
 // DOC-003: activa el Programa oficial de ejemplo (ocurrencias + tareas nativas).
 import { activateProgram } from '../src/server/programs';
+// AUDIT-004: catálogo maestro ISO 9001:2015 (primer Framework Package real).
+import { importFrameworkPackage } from '../src/server/framework-import';
+import {
+  ISO_9001_2015_PACKAGE,
+  ISO_9001_2015_SOURCE_METADATA,
+} from '../src/framework-packages/iso9001';
 
 const prisma = new PrismaClient();
 
@@ -2737,6 +2743,20 @@ function auUuid(kind: '0' | '1' | '2' | '3' | '4' | '5', n: number): string {
 }
 
 /**
+ * AUDIT-004: importa (idempotente) el package ISO 9001:2015 como catálogo MAESTRO
+ * mediante el importer de AUDIT-002, para que el primer Framework Package real esté
+ * disponible en la plataforma/demo. Reutiliza la versión publicada si ya existe.
+ */
+async function seedFrameworkPackages(): Promise<void> {
+  const res = await importFrameworkPackage(ISO_9001_2015_PACKAGE, {
+    scope: 'master',
+    createdBy: USER_A,
+    sourceMetadata: ISO_9001_2015_SOURCE_METADATA,
+  });
+  console.log(`  · Framework maestro ISO 9001:2015 (${res.action}, v${res.versionNumber}).`);
+}
+
+/**
  * Datos demo de auditorías (TASK-010). Idempotente (early-return por el primer
  * programa). Cubre programas, auditorías en varios estados, checklist con
  * snapshot inmutable desde la versión publicada, hallazgos y certificaciones.
@@ -4437,6 +4457,7 @@ async function main(): Promise<void> {
   await seedProjectsAndTasks();
   // DOC-003: tras las tareas fijas (folios avanzados), activa el Programa oficial.
   await seedProgramExecution();
+  await seedFrameworkPackages();
   await seedAudits();
   await seedEventsAndKpis();
   await seedDataStudy();
