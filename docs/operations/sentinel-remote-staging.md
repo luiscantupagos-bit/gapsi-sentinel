@@ -10,6 +10,36 @@
 
 ---
 
+## 0. Estado ACTIVO — desplegado en Railway (2026-12-08)
+
+Luis pidió desplegar en **Railway** (no había VPS; solo el subdominio creado). Entorno
+en vivo:
+
+- **Proyecto Railway:** `c3-sentinel-staging` · entorno `production`.
+- **Servicios:** `Postgres` (plantilla oficial, red privada, sin puerto público) +
+  `sentinel-app` (build con `Dockerfile.staging`, rama `chore/sentinel-remote-staging`
+  fijada al commit desplegado).
+- **URL (HTTPS de plataforma):** `https://sentinel-app-production-5147951d.up.railway.app`
+- **Barrera de acceso:** Basic Auth del middleware (`STAGING_BASIC_AUTH`) — el HTTPS lo
+  da Railway, el Basic Auth lo pone la app porque no hay reverse proxy delante.
+- **Arranque:** `scripts/railway-start.sh` (CMD del Dockerfile) = `prisma migrate deploy`
+  → `db:seed` (idempotente/aditivo) → `next dev` en :3000. Railway **ignora**
+  `deploy.startCommand` de `railway.json` en este servicio, por eso la secuencia va en el
+  entrypoint. El seed corre en cada arranque pero es idempotente (no borra nada).
+- **Datos:** 36 migraciones aplicadas + seed demo (orgs, usuarios, documentos, CAPA,
+  auditorías, HACCP, registros…). Sintéticos.
+- **Almacenamiento:** volumen persistente `sentinel-staging-storage` en `/app/storage`.
+- **Verificado:** `/api/health` → `ok`/`db:true`/`configOk:true`; `/` sin credenciales →
+  401; `/login` con credenciales → 200; `/api/health` exento del Basic Auth.
+- **Pendiente opcional:** apuntar el subdominio `sentinel.c3digital.com.mx` a Railway
+  (dominio personalizado en Railway + CNAME en Hostinger). Hoy se usa la URL `up.railway.app`.
+
+El resto de este documento describe la topología de referencia (VPS/Caddy) y el fallback
+de túnel, que siguen válidos como alternativas. La sección de Railway de arriba es el
+estado real desplegado.
+
+---
+
 ## 1. Hallazgos de infraestructura (auditados en el repo)
 
 | Capa                   | Estado real hoy                                                                                                                                                   |
