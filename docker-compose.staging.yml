@@ -1,0 +1,90 @@
+# C3 Sentinel — STAGING / ACCESO PRIVADO REMOTO (sentinel.c3digital.com.mx)
+#
+# NO es producción. Datos sintéticos. Ver docs/operations/sentinel-remote-staging.md.
+#
+# Topología:
+#   internet --HTTPS--> caddy (TLS Let's Encrypt + Basic Auth) --> app (next dev) --> db (privada)
+#
+# Arranque (en el servidor remoto, con .env.staging ya configurado):
+#   docker compose -f docker-compose.staging.yml --env-file .env.staging up -d --build
+#   ./scripts/deploy-staging.sh            # aplica migraciones y arranca
+#
+# Seguridad:
+#   - El puerto de Postgres NO se publica (solo accesible dentro de la red del compose).
+#   - Solo Caddy publica puertos (80/443). La app (3000) queda interna.
+#   - Sin Prisma Studio, sin puertos de desarrollo expuestos.
+
+services:
+  db:
+    image: postgres:16
+    container_name: sentinel-staging-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER en .env.staging}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD en .env.staging}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB en .env.staging}
+    # Sin `ports:` → la base NO es accesible desde fuera de la red interna.
+    volumes:
+      - sentinel_staging_pgdata:/var/lib/postgresql/data
+    networks:
+      - sentinel_staging
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.staging
+    container_name: sentinel-staging-app
+    restart: unless-stopped
+    env_file:
+      - .env.staging
+    environment:
+      # El host de la BD dentro de la red es `db`; se fuerza aquí por claridad.
+      NODE_ENV: development
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - sentinel_staging_storage:/app/storage
+    # Sin `ports:` → la app solo es alcanzable a través de Caddy.
+    networks:
+      - sentinel_staging
+
+  caddy:
+    image: caddy:2
+    container_name: sentinel-staging-caddy
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      STAGING_DOMAIN: ${STAGING_DOMAIN:?set STAGING_DOMAIN en .env.staging}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL en .env.staging}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?set BASIC_AUTH_USER en .env.staging}
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?set BASIC_AUTH_HASH en .env.staging}
+    volumes:
+      - ./deploy/Caddyfile.staging:/etc/caddy/Caddyfile:ro
+      - sentinel_staging_caddy_data:/data
+      - sentinel_staging_caddy_config:/config
+    networks:
+      - sentinel_staging
+
+networks:
+  sentinel_staging:
+    name: sentinel_staging
+
+volumes:
+  sentinel_staging_pgdata:
+    name: sentinel_staging_pgdata
+  sentinel_staging_storage:
+    name: sentinel_staging_storage
+  sentinel_staging_caddy_data:
+    name: sentinel_staging_caddy_data
+  sentinel_staging_caddy_config:
+    name: sentinel_staging_caddy_config

@@ -8,6 +8,10 @@ next-env.d.ts
 .env
 .env.local
 .env.*.local
+# Entornos remotos: ignorar los reales, conservar las plantillas *.example
+.env.staging
+.env.production
+!.env.*.example
 *.log
 .DS_Store
 .vscode/

@@ -1,0 +1,36 @@
+# C3 Sentinel — Caddy (STAGING / acceso privado remoto)
+#
+# - HTTPS automático (Let's Encrypt) para el dominio de staging.
+# - Basic Auth como VERDADERA barrera de acceso (el login interno es el adaptador
+#   `dev`, no apto como única protección; ver docs/operations/sentinel-remote-staging.md).
+# - Proxy inverso a la app interna (servicio `app`, puerto 3000), que no se publica.
+#
+# Variables inyectadas por docker-compose (desde .env.staging):
+#   {$STAGING_DOMAIN}  {$ACME_EMAIL}  {$BASIC_AUTH_USER}  {$BASIC_AUTH_HASH}
+#
+# El hash de Basic Auth se genera con:  caddy hash-password
+# (bcrypt; nunca se almacena la contraseña en claro).
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$STAGING_DOMAIN} {
+	encode zstd gzip
+
+	# Cabeceras de seguridad mínimas.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Barrera de acceso: Basic Auth sobre todo el sitio.
+	basic_auth {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+
+	reverse_proxy app:3000
+}

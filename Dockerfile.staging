@@ -1,0 +1,40 @@
+# C3 Sentinel — imagen de STAGING (acceso privado remoto).
+#
+# Corre la app en MODO DESARROLLO (`next dev`) de forma deliberada:
+# el único proveedor de autenticación es `dev` y `selectProvider()` lanza error
+# bajo NODE_ENV=production (ver src/features/auth/index.ts). El proveedor real es
+# PLATFORM-003 (futuro). La verdadera barrera de acceso remoto es el Basic Auth
+# de Caddy + HTTPS (ver deploy/Caddyfile.staging y docs/operations/sentinel-remote-staging.md).
+#
+# Datos sintéticos únicamente. No es una imagen de producción.
+
+FROM node:24-bookworm-slim
+
+# openssl: requerido por Prisma para generar/usar el engine.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Instalar dependencias de forma reproducible aprovechando la caché de capas.
+COPY package.json package-lock.json ./
+COPY prisma ./prisma
+RUN npm ci
+
+# Código de la aplicación.
+COPY . .
+
+# Prisma Client (el engine necesita openssl ya instalado arriba).
+RUN npx prisma generate
+
+# Carpeta de almacenamiento local (se monta un volumen persistente en compose).
+RUN mkdir -p /app/storage/documents
+
+ENV NODE_ENV=development
+ENV PORT=3000
+EXPOSE 3000
+
+# Solo la app. Las migraciones se aplican explícitamente desde el script de deploy
+# (`prisma migrate deploy`), nunca de forma automática en el arranque.
+CMD ["npm", "run", "dev", "--", "--port", "3000", "--hostname", "0.0.0.0"]
