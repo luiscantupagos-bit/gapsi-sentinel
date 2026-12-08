@@ -19,3 +19,11 @@ next-env.d.ts
 # TASK-004: almacenamiento local de archivos documentales (no versionar)
 # Anclado a la raíz para no ignorar carpetas `storage/` dentro de `src/`.
 /storage/
+# DATA-001: fuentes y salidas del importador ELIZAGRO. NINGÚN dato de ELIZAGRO
+# va al repo (repositorio público): solo el código del importador se versiona.
+/scripts/import-elizagro/.out/
+/scripts/import-elizagro/.cache/
+/scripts/import-elizagro/_sources/
+/elizagro-out/
+*.elizagro.json
+*.elizagro.csv
