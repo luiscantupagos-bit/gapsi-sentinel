@@ -186,7 +186,6 @@ export function ProjectWorkflow({
             action={uploadProjectEvidenceAction}
             hidden={{ projectId, kind: 'evidence' }}
             button="Adjuntar archivo"
-            encType="multipart/form-data"
           >
             <label className="field">
               <span className="field__label">Archivo</span>

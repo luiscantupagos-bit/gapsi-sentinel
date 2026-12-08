@@ -11,7 +11,6 @@ export function AuditActionForm({
   hidden,
   button,
   variant = 'ghost',
-  encType,
   className,
   children,
 }: {
@@ -19,13 +18,12 @@ export function AuditActionForm({
   hidden?: Record<string, string>;
   button: string;
   variant?: 'primary' | 'ghost';
-  encType?: string;
   className?: string;
   children?: React.ReactNode;
 }) {
   const [state, formAction] = useActionState<FormState | null, FormData>(action, null);
   return (
-    <form action={formAction} className={className ?? 'wf-form'} encType={encType}>
+    <form action={formAction} className={className ?? 'wf-form'}>
       {hidden &&
         Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       {children}

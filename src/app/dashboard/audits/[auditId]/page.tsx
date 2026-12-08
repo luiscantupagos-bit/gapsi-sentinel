@@ -626,7 +626,6 @@ export default async function AuditDetailPage({
               action={uploadAuditFileAction}
               hidden={{ auditId: a.id, kind: 'evidence' }}
               button="Adjuntar evidencia"
-              encType="multipart/form-data"
             >
               <label className="field">
                 <span className="field__label">Archivo</span>

@@ -114,7 +114,7 @@ export function DocumentActions({
 
   return (
     <div className="doc-actions">
-      <form action={attachAction} encType="multipart/form-data" className="doc-action">
+      <form action={attachAction} className="doc-action">
         <input type="hidden" name="documentId" value={documentId} />
         <label>
           Agregar anexo

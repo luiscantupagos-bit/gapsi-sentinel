@@ -5,6 +5,7 @@
  * el proveedor concreto. Para añadir un proveedor real en el futuro basta con
  * implementar `AuthProvider` y seleccionarlo según `AUTH_PROVIDER`.
  */
+import { resolveEnvScope } from '@/server/env';
 import { devAuthProvider } from './dev-provider';
 import type { AuthProvider } from './types';
 
@@ -15,27 +16,37 @@ export const SESSION_COOKIE_NAME = process.env.AUTH_SESSION_COOKIE ?? 'gapsi_ses
 export const SUPPORTED_AUTH_PROVIDERS = ['dev'] as const;
 
 /**
- * Resuelve el adaptador de autenticación según `AUTH_PROVIDER`.
+ * Resuelve el adaptador de autenticación según `AUTH_PROVIDER` y el entorno lógico.
  *
- * Reglas:
- * - `dev` o sin definir → adaptador de desarrollo, solo fuera de producción.
- * - El adaptador `dev` NUNCA es válido en producción (es inseguro y simulado).
+ * Reglas (fail-closed por defecto):
+ * - `dev` o sin definir → adaptador de desarrollo SIMULADO.
+ *   - Permitido en `local` (desarrollo) y en `staging` (demo con datos
+ *     sintéticos, tras la barrera de acceso del entorno remoto). Esto deja que
+ *     el servidor COMPILADO (`next start`, NODE_ENV=production) arranque sin
+ *     caer en modo desarrollo solo para mantener el login demo.
+ *   - NUNCA es válido en `production` real: ahí lanza, forzando configurar un
+ *     proveedor de auth verdadero (PLATFORM-003). No degrada en silencio
+ *     (evita "fail-open").
  * - Cualquier valor desconocido lanza un error claro.
- * - En producción, una configuración inválida (sin definir o desconocida)
- *   siempre falla en lugar de degradar silenciosamente (evita "fail-open").
+ *
+ * El entorno lógico se resuelve con `resolveEnvScope()` (APP_ENV y, si no,
+ * NODE_ENV): un despliegue "pelón" con NODE_ENV=production y sin APP_ENV se
+ * resuelve como `production` y falla cerrado; solo `APP_ENV=staging` habilita
+ * el adaptador simulado en un servidor compilado.
  *
  * No implementa todavía ningún proveedor real; eso corresponde a una tarea
  * futura que solo deberá añadir su caso aquí.
  */
 export function selectProvider(): AuthProvider {
   const configured = process.env.AUTH_PROVIDER;
-  const isProduction = process.env.NODE_ENV === 'production';
+  const scope = resolveEnvScope();
 
   if (configured === undefined || configured === 'dev') {
-    if (isProduction) {
+    if (scope === 'production') {
       throw new Error(
-        'Configuración de autenticación inválida: el adaptador "dev" es solo para ' +
-          'desarrollo y no puede usarse en producción. Define un AUTH_PROVIDER real.',
+        'Configuración de autenticación inválida: el adaptador "dev" es simulado y solo ' +
+          'puede usarse en desarrollo o staging (datos sintéticos), no en producción real. ' +
+          'Define un AUTH_PROVIDER real.',
       );
     }
     return devAuthProvider;
