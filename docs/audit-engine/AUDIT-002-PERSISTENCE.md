@@ -10,13 +10,13 @@ crea tablas ni un segundo motor.
 Migración `20261004000000_audit_engine_framework_metadata` — **sólo `ADD COLUMN` +
 un índice único**. 0 DROP TABLE · 0 DROP COLUMN · 0 RENAME · 0 backfill.
 
-| Tabla | Columna | Tipo | `@map` | Nota |
-| --- | --- | --- | --- | --- |
-| `template_versions` | `versionLabel` | `String?` | `version_label` | Edición normativa legible ("2015", "Rev. 4"). ≠ `versionNumber`. |
-| `template_versions` | `effectiveDate` | `DateTime? @db.Date` | `effective_date` | Fecha efectiva; nullable (no se inventa). |
-| `template_versions` | `scoringConfig` | `Json?` | `scoring_config` | `ScoringConfig` declarativa validada (sin funciones). |
-| `template_versions` | `sourceMetadata` | `Json?` | `source_metadata` | Provenance (lista blanca; nunca texto normativo). |
-| `template_requirements` | `guidance` | `Json?` | `guidance` | `RequirementGuidance` (sin duplicar code/title/description/isCritical). |
+| Tabla                   | Columna          | Tipo                 | `@map`            | Nota                                                                    |
+| ----------------------- | ---------------- | -------------------- | ----------------- | ----------------------------------------------------------------------- |
+| `template_versions`     | `versionLabel`   | `String?`            | `version_label`   | Edición normativa legible ("2015", "Rev. 4"). ≠ `versionNumber`.        |
+| `template_versions`     | `effectiveDate`  | `DateTime? @db.Date` | `effective_date`  | Fecha efectiva; nullable (no se inventa).                               |
+| `template_versions`     | `scoringConfig`  | `Json?`              | `scoring_config`  | `ScoringConfig` declarativa validada (sin funciones).                   |
+| `template_versions`     | `sourceMetadata` | `Json?`              | `source_metadata` | Provenance (lista blanca; nunca texto normativo).                       |
+| `template_requirements` | `guidance`       | `Json?`              | `guidance`        | `RequirementGuidance` (sin duplicar code/title/description/isCritical). |
 
 - **Constraint**: `UNIQUE (framework_id, version_label)`
   (`template_versions_framework_version_label_key`). `version_label` es NULLABLE →
@@ -32,7 +32,7 @@ un índice único**. 0 DROP TABLE · 0 DROP COLUMN · 0 RENAME · 0 backfill.
 
 - `versionNumber` (Int, existente): secuencial interno del catálogo (1, 2, 3…).
 - `versionLabel` (String?, nuevo): identidad normativa legible ("2015", "2026", "v6").
-No se confunden: `versionNumber = 3` **no** implica "ISO 9001:2015".
+  No se confunden: `versionNumber = 3` **no** implica "ISO 9001:2015".
 
 ## Importer (`src/server/framework-import.ts`)
 

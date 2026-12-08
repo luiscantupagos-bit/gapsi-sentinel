@@ -214,7 +214,9 @@ export async function convertFindingToCapa(
   input: { severity?: string } = {},
 ): Promise<string> {
   const f = await loadScoped(organizationId, findingId);
-  if (f.capaId) throw new FindingValidationError(['El hallazgo ya tiene una CAPA vinculada.']);
+  // Idempotencia (AUDIT-003 §10.1): si el hallazgo ya tiene una CAPA vinculada,
+  // devolver la existente en lugar de crear una segunda.
+  if (f.capaId) return f.capaId;
   const capaSeverity =
     input.severity && ['low', 'medium', 'high', 'critical'].includes(input.severity)
       ? input.severity
@@ -227,6 +229,8 @@ export async function convertFindingToCapa(
     sourceType: 'audit_nc',
     siteId: f.siteId ?? undefined,
     severity: capaSeverity as never,
+    // Relación bidireccional: la CAPA referencia su hallazgo de origen.
+    findingId: f.id,
   });
   await withOrgContext(organizationId, async (tx) => {
     await tx.auditFinding.update({

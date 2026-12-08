@@ -21,6 +21,11 @@ import {
   isChecklistResult,
   summarizeChecklist,
 } from '@/features/audits/checklist';
+import {
+  DEFAULT_NOT_APPLICABLE_POLICY,
+  validateNotApplicable,
+  type ExecutionScore,
+} from '@/features/audit-engine';
 
 type Tx = Prisma.TransactionClient;
 
@@ -43,6 +48,167 @@ export class AuditValidationError extends Error {
     this.name = 'AuditValidationError';
     this.errors = errors;
   }
+}
+
+/** Detalle estructural de la integridad de preparación de una auditoría. */
+export interface PreparationIntegrityDetail {
+  /** Requisitos esperados desde la TemplateVersion EXACTA. */
+  readonly expected: number;
+  /** Snapshots persistidos. */
+  readonly snapshots: number;
+  /** Checklist items persistidos. */
+  readonly checklist: number;
+  /** Requisitos esperados sin snapshot. */
+  readonly missing: number;
+  /** Snapshots cuyo requisito no pertenece a la versión, o duplicados/huérfanos. */
+  readonly unexpected: number;
+}
+
+/**
+ * La preparación de la auditoría NO coincide estructuralmente con la versión
+ * EXACTA (parcial, inconsistente o de otra versión). Extiende
+ * `AuditValidationError` para preservar el manejo existente, y expone el motivo
+ * y el detalle para no reparar a ciegas (los snapshots/items son no-borrables).
+ */
+export class AuditPreparationIntegrityError extends AuditValidationError {
+  reason: 'partial' | 'inconsistent' | 'cross_version';
+  integrity: PreparationIntegrityDetail;
+  constructor(
+    reason: 'partial' | 'inconsistent' | 'cross_version',
+    integrity: PreparationIntegrityDetail,
+    messages: string[],
+  ) {
+    super(messages);
+    this.name = 'AuditPreparationIntegrityError';
+    this.reason = reason;
+    this.integrity = integrity;
+  }
+}
+
+/** Resultado de una verificación de integridad de preparación que NO lanza. */
+export interface PreparationCheck {
+  readonly status: 'empty' | 'complete';
+  readonly versionId: string | null;
+  /** Conteo esperado = snapshots = checklist cuando `status === 'complete'`. */
+  readonly count: number;
+}
+
+/**
+ * Verifica la integridad de la preparación de una auditoría comparando el
+ * CONJUNTO ESPERADO (requisitos de la TemplateVersion EXACTA) contra lo
+ * persistido (snapshots + checklist items), con correspondencia 1:1
+ * TemplateRequirement → AuditRequirementSnapshot → AuditChecklistItem.
+ *
+ * Devuelve `empty` (nada preparado) o `complete` (preparación exacta). Lanza
+ * `AuditPreparationIntegrityError` en preparación parcial, inconsistente o de
+ * otra versión. NUNCA repara automáticamente (snapshots/items son no-borrables).
+ */
+export async function checkPreparationIntegrity(
+  client: Tx,
+  organizationId: string,
+  auditId: string,
+  opts: { expectedVersionId?: string } = {},
+): Promise<PreparationCheck> {
+  const snapshots = await client.auditRequirementSnapshot.findMany({
+    where: { auditId, organizationId },
+    select: { id: true, templateVersionId: true, requirementId: true },
+  });
+  const items = await client.auditChecklistItem.findMany({
+    where: { auditId, organizationId },
+    select: { id: true, snapshotId: true },
+  });
+
+  if (snapshots.length === 0 && items.length === 0) {
+    return { status: 'empty', versionId: opts.expectedVersionId ?? null, count: 0 };
+  }
+
+  const fail = (
+    reason: 'partial' | 'inconsistent' | 'cross_version',
+    message: string,
+    detail: Partial<PreparationIntegrityDetail>,
+  ): never => {
+    throw new AuditPreparationIntegrityError(
+      reason,
+      {
+        expected: detail.expected ?? 0,
+        snapshots: snapshots.length,
+        checklist: items.length,
+        missing: detail.missing ?? 0,
+        unexpected: detail.unexpected ?? 0,
+      },
+      [message],
+    );
+  };
+
+  // Versión de referencia (debe ser única y coincidir con la esperada si se da).
+  const versionIds = [
+    ...new Set(snapshots.map((s) => s.templateVersionId).filter((v): v is string => Boolean(v))),
+  ];
+  if (versionIds.length !== 1) {
+    fail('inconsistent', 'La preparación referencia múltiples versiones o ninguna.', {});
+  }
+  const boundVersionId = versionIds[0]!;
+  if (opts.expectedVersionId && boundVersionId !== opts.expectedVersionId) {
+    fail(
+      'cross_version',
+      'La auditoría ya tiene un checklist de otra versión. Cancela y crea una auditoría nueva para cambiar la versión.',
+      {},
+    );
+  }
+
+  // Conjunto esperado desde la versión EXACTA.
+  const expectedReqs = await client.templateRequirement.findMany({
+    where: { templateVersionId: boundVersionId },
+    select: { id: true },
+  });
+  const expectedIds = new Set(expectedReqs.map((r) => r.id));
+  const expected = expectedIds.size;
+
+  // Correspondencia requisito → snapshot (identidad, no sólo conteo).
+  const snapReqCount = new Map<string, number>();
+  let unexpected = 0;
+  for (const s of snapshots) {
+    if (!s.requirementId || !expectedIds.has(s.requirementId)) {
+      unexpected += 1;
+      continue;
+    }
+    snapReqCount.set(s.requirementId, (snapReqCount.get(s.requirementId) ?? 0) + 1);
+  }
+  const duplicates = [...snapReqCount.values()].filter((c) => c > 1).length;
+  const covered = snapReqCount.size;
+  const missing = expected - covered;
+
+  // Correspondencia 1:1 snapshot → checklist item.
+  const snapshotIds = new Set(snapshots.map((s) => s.id));
+  const itemsBySnapshot = new Map<string, number>();
+  let orphanItems = 0;
+  for (const it of items) {
+    if (!snapshotIds.has(it.snapshotId)) {
+      orphanItems += 1;
+      continue;
+    }
+    itemsBySnapshot.set(it.snapshotId, (itemsBySnapshot.get(it.snapshotId) ?? 0) + 1);
+  }
+  const snapshotsWithoutItem = snapshots.filter(
+    (s) => (itemsBySnapshot.get(s.id) ?? 0) !== 1,
+  ).length;
+
+  if (unexpected > 0 || duplicates > 0 || orphanItems > 0) {
+    fail(
+      'inconsistent',
+      `Preparación inconsistente: ${unexpected} requisito(s) ajeno(s), ${duplicates} duplicado(s), ${orphanItems} checklist huérfano(s).`,
+      { expected, missing, unexpected: unexpected + duplicates + orphanItems },
+    );
+  }
+  if (missing > 0 || snapshotsWithoutItem > 0) {
+    fail(
+      'partial',
+      `Preparación incompleta: ${missing} requisito(s) sin snapshot y ${snapshotsWithoutItem} snapshot(s) sin checklist (esperados ${expected}).`,
+      { expected, missing },
+    );
+  }
+
+  return { status: 'complete', versionId: boundVersionId, count: expected };
 }
 
 const inSet = <T extends string>(set: readonly T[], v: unknown, fallback: T): T =>
@@ -454,6 +620,59 @@ export async function transitionAudit(
   });
 }
 
+/**
+ * Cierra la ejecución de una auditoría (AUDIT-003 §12): valida readiness
+ * (preparada + sin requisitos pendientes), calcula el resumen final de
+ * cumplimiento, transiciona a `completed` (reutilizando la máquina de estados) y
+ * registra el cierre en el historial. NO altera snapshots ni la versión de
+ * framework. Devuelve el resultado de ejecución final (estable).
+ */
+export async function completeAudit(
+  organizationId: string,
+  actorId: string,
+  auditId: string,
+  opts: { conclusion?: string | null } = {},
+): Promise<ExecutionScore> {
+  await loadScoped(organizationId, auditId); // valida existencia/scoping (lanza si no existe)
+  // Readiness estructural: rechaza preparación vacía, parcial, inconsistente o de
+  // otra versión (lanza AuditPreparationIntegrityError) antes de cerrar.
+  const prep = await checkPreparationIntegrity(getPrisma(), organizationId, auditId);
+  if (prep.status === 'empty') {
+    throw new AuditValidationError([
+      'La auditoría no está preparada: genera el checklist primero.',
+    ]);
+  }
+  const pending = await getPrisma().auditChecklistItem.count({
+    where: { auditId, organizationId, result: 'no_evaluado' },
+  });
+  if (pending > 0) {
+    throw new AuditValidationError([`No se puede completar: ${pending} requisito(s) sin evaluar.`]);
+  }
+  // Resumen final ANTES de transicionar (determinista; no muta snapshots).
+  // Import dinámico para evitar un ciclo estático con audit-scoring.
+  const { getAuditScore } = await import('./audit-scoring');
+  const score = await getAuditScore(organizationId, auditId);
+  // Transición formal (valida permisos y la máquina de estados under_review→completed).
+  await transitionAudit(organizationId, actorId, auditId, 'completed');
+  const detail =
+    score.method === 'no_score'
+      ? `Progreso ${score.overall.progressPct}% (sin scoring de cumplimiento)`
+      : `Cumplimiento ${score.overall.compliancePct ?? 0}% · progreso ${score.overall.progressPct}% · críticos incumplidos ${score.overall.criticalUnmet}`;
+  await withOrgContext(organizationId, async (tx) => {
+    if (opts.conclusion?.trim()) {
+      await tx.audit.update({
+        where: { id: auditId },
+        data: { conclusion: opts.conclusion.trim() },
+      });
+    }
+    await recordStatus(tx, organizationId, auditId, 'audit.completed', actorId, {
+      toStatus: 'completed',
+      detail,
+    });
+  });
+  return score;
+}
+
 // --- Equipo / agenda / alcance ----------------------------------------------
 
 export async function addTeamMember(
@@ -635,6 +854,7 @@ export async function generateChecklist(
     select: {
       id: true,
       versionNumber: true,
+      versionLabel: true,
       frameworkId: true,
       framework: { select: { code: true, name: true } },
     },
@@ -643,6 +863,7 @@ export async function generateChecklist(
     throw new AuditValidationError([
       'La versión de plantilla no está publicada o no es accesible.',
     ]);
+  const normLabel = `${version.framework.code} ${version.versionLabel ?? `v${version.versionNumber}`}`;
 
   const sections = await prisma.templateSection.findMany({
     where: { templateVersionId: version.id },
@@ -666,17 +887,17 @@ export async function generateChecklist(
     throw new AuditValidationError(['La versión no tiene requisitos.']);
 
   return withOrgContext(organizationId, async (tx) => {
-    // Reemplaza snapshots previos si aún no se ejecuta (los checklist items se
-    // recrean; el historial permanece append-only).
-    const existing = await tx.auditRequirementSnapshot.findMany({
-      where: { auditId, organizationId },
-      select: { id: true },
+    // INTEGRIDAD + IDEMPOTENCIA (AUDIT-003 §2–4): los snapshots/items NO pueden
+    // borrarse (triggers fn_block_delete). Se verifica el CONJUNTO ESPERADO contra
+    // lo persistido ANTES de decidir:
+    //   - empty    → preparar (atómico en esta misma transacción);
+    //   - complete → no-op idempotente (devuelve el conteo existente);
+    //   - partial / inconsistent / cross_version → AuditPreparationIntegrityError
+    //     (nunca se completa ni se sobreescribe una preparación corrupta en silencio).
+    const check = await checkPreparationIntegrity(tx, organizationId, auditId, {
+      expectedVersionId: version.id,
     });
-    if (existing.length) {
-      await tx.auditChecklistItem
-        .deleteMany({ where: { auditId, organizationId } })
-        .catch(() => {});
-    }
+    if (check.status === 'complete') return check.count;
     let seq = 1;
     for (const r of requirements) {
       const section = sectionMap.get(r.sectionId);
@@ -717,7 +938,7 @@ export async function generateChecklist(
       data: {
         frameworkId: version.frameworkId,
         templateVersionId: version.id,
-        normVersionLabel: `${version.framework.code} v${version.versionNumber}`,
+        normVersionLabel: normLabel,
       },
     });
     await recordStatus(tx, organizationId, auditId, 'audit.checklist_generated', actorId, {
@@ -754,6 +975,17 @@ export async function setChecklistResult(
     throw new AuditValidationError(['La auditoría está en solo lectura.']);
   }
   const nextResult = input.result && isChecklistResult(input.result) ? input.result : item.result;
+  // Política "No aplica" (AUDIT-003 §4): nunca un NA silencioso. El motivo lo
+  // aporta el evaluador (campo `comment`); `decidedBy` es el actor y `date` la
+  // marca de actualización. Se exige al fijar el resultado en `no_aplica`.
+  if (nextResult === 'no_aplica') {
+    const reason = input.comment ?? item.comment;
+    const issues = validateNotApplicable(
+      { reason, decidedBy: actorId, date: new Date().toISOString() },
+      DEFAULT_NOT_APPLICABLE_POLICY,
+    );
+    if (issues.length) throw new AuditValidationError(issues);
+  }
   await withOrgContext(organizationId, async (tx) => {
     await tx.auditChecklistItem.update({
       where: { id: checklistItemId },
