@@ -14,3 +14,5 @@ export * from './adapters';
 export * from './persistence';
 export * from './execution';
 export * from './fixtures';
+export * from './version-comparison';
+export * from './transition-fixtures';

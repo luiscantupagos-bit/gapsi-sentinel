@@ -8635,3 +8635,79 @@ a.ui-ranked__row:hover .ui-ranked__label {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* AUDIT-008 — Comparación de versiones de marco (transition mapping). */
+.ft-picker {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin: var(--space-4) 0;
+}
+.ft-picker__arrow {
+  font-size: 1.25rem;
+  color: var(--color-text-muted);
+  padding-bottom: var(--space-2);
+}
+.ft-header {
+  margin: var(--space-4) 0;
+}
+.ft-issues {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-warning, #b45309);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+.ft-issues__title {
+  font-weight: 600;
+  margin: 0 0 var(--space-2);
+}
+.ft-filters {
+  flex-wrap: wrap;
+}
+.ft-table .ft-code {
+  display: block;
+  font-weight: 600;
+}
+.ft-table .ft-title {
+  display: block;
+  font-size: 0.85em;
+  color: var(--color-text-muted);
+}
+.ft-empty {
+  text-align: center;
+  color: var(--color-text-muted);
+  padding: var(--space-4);
+}
+.ft-change {
+  white-space: nowrap;
+}
+.ft-change--added {
+  background: var(--color-success-bg, #dcfce7);
+  color: var(--color-success-fg, #166534);
+}
+.ft-change--removed {
+  background: var(--color-danger-bg, #fee2e2);
+  color: var(--color-danger-fg, #991b1b);
+}
+.ft-change--modified,
+.ft-change--split,
+.ft-change--merged,
+.ft-change--renumbered {
+  background: var(--color-warning-bg, #fef3c7);
+  color: var(--color-warning-fg, #92400e);
+}
+.ft-change--unchanged {
+  background: var(--color-surface-muted, #f1f5f9);
+  color: var(--color-text-muted);
+}
+@media (max-width: 720px) {
+  .ft-picker {
+    align-items: stretch;
+  }
+  .ft-picker__arrow {
+    display: none;
+  }
+}
