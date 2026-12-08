@@ -89,7 +89,9 @@ describe.skipIf(!hasDb)('AUDIT-005 — getAuditWorkspace', () => {
     const item41 = rows.find((r) => r.requirementCode === '4.1')!.checklistItemId!;
     const row43 = rows.find((r) => r.requirementCode === '4.3')!;
     await setChecklistResult(fx.orgId, fx.userId, item41, { result: 'conforme' });
-    await setChecklistResult(fx.orgId, fx.userId, row43.checklistItemId!, { result: 'no_conforme' });
+    await setChecklistResult(fx.orgId, fx.userId, row43.checklistItemId!, {
+      result: 'no_conforme',
+    });
     await addEvidence(fx.orgId, fx.userId, auditId, {
       evidenceType: 'document',
       description: 'Contexto de la organización documentado.',
@@ -112,13 +114,17 @@ describe.skipIf(!hasDb)('AUDIT-005 — getAuditWorkspace', () => {
     expect(ws2.hasCompliance).toBe(true);
     expect(ws2.score?.overall.compliancePct).toBe(50);
 
-    const r41b = ws2.sections.flatMap((s) => s.requirements).find((r) => r.requirementCode === '4.1')!;
+    const r41b = ws2.sections
+      .flatMap((s) => s.requirements)
+      .find((r) => r.requirementCode === '4.1')!;
     expect(r41b.result).toBe('conforme');
     expect(r41b.evidenceCount).toBe(1);
     expect(r41b.lastEvaluatedAt).toBeTruthy();
     expect(r41b.lastEvaluatedBy).toBeTruthy();
 
-    const r43b = ws2.sections.flatMap((s) => s.requirements).find((r) => r.requirementCode === '4.3')!;
+    const r43b = ws2.sections
+      .flatMap((s) => s.requirements)
+      .find((r) => r.requirementCode === '4.3')!;
     expect(r43b.findingCount).toBe(1);
 
     // Hallazgo mapeado a su requisito y sección vía snapshot.
