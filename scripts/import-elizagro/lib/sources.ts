@@ -11,6 +11,7 @@ import path from 'node:path';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { norm } from './util';
+import { SKIP_DIRS } from '../config';
 
 export function sourceRoot(): string {
   const root = process.env.ELIZAGRO_SRC;
@@ -51,6 +52,7 @@ export function findSourceFile(fileName: string): string | undefined {
         continue;
       }
       if (st.isDirectory()) {
+        if (SKIP_DIRS.includes(norm(name))) continue;
         stack.push(full);
       } else if (norm(name) === target) {
         return full;
@@ -67,10 +69,55 @@ export interface SheetTable {
   rows: Array<Record<string, unknown>>; // keyed by normalized header
 }
 
+/**
+ * Carga un xlsx en exceljs quitando antes los dibujos/medios embebidos.
+ *
+ * exceljs falla ("Cannot read properties of undefined (reading 'anchors')")
+ * al parsear hojas con imágenes/drawings. Aquí reescribimos el zip del xlsx
+ * eliminando las partes de dibujo y sus referencias; exceljs ya solo ve datos.
+ */
+async function loadWorkbookSafe(filePath: string): Promise<ExcelJS.Workbook> {
+  const buf = readFileSync(filePath);
+  const zip = await JSZip.loadAsync(buf);
+  const toRemove: string[] = [];
+  zip.forEach((relPath) => {
+    if (/xl\/(drawings|media|charts)\//i.test(relPath)) toRemove.push(relPath);
+  });
+  for (const p of toRemove) zip.remove(p);
+  // Quita <drawing>/<legacyDrawing>/<picture> de cada hoja y sus rels de dibujo.
+  const sheetPaths: string[] = [];
+  zip.forEach((relPath) => {
+    if (/^xl\/worksheets\/sheet\d+\.xml$/i.test(relPath)) sheetPaths.push(relPath);
+  });
+  for (const sp of sheetPaths) {
+    const f = zip.file(sp);
+    if (!f) continue;
+    let xml = await f.async('string');
+    xml = xml
+      .replace(/<drawing[^>]*\/>/gi, '')
+      .replace(/<legacyDrawing[^>]*\/>/gi, '')
+      .replace(/<picture[^>]*\/>/gi, '');
+    zip.file(sp, xml);
+    const relsPath = sp.replace(/worksheets\/(sheet\d+)\.xml$/i, 'worksheets/_rels/$1.xml.rels');
+    const relsFile = zip.file(relsPath);
+    if (relsFile) {
+      let rels = await relsFile.async('string');
+      rels = rels.replace(
+        /<Relationship\b[^>]*Type="[^"]*\/(?:drawing|vmlDrawing)"[^>]*\/>/gi,
+        '',
+      );
+      zip.file(relsPath, rels);
+    }
+  }
+  const cleaned = await zip.generateAsync({ type: 'nodebuffer' });
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(cleaned);
+  return wb;
+}
+
 /** Lee un workbook xlsx y devuelve, por hoja, encabezados + filas. */
 export async function readWorkbook(filePath: string): Promise<SheetTable[]> {
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.readFile(filePath);
+  const wb = await loadWorkbookSafe(filePath);
   const tables: SheetTable[] = [];
   wb.eachSheet((ws) => {
     const matrix: string[][] = [];

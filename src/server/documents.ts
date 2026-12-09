@@ -545,6 +545,22 @@ export async function getFileForDownload(organizationId: string, fileId: string)
   return file;
 }
 
+/** Metadata ampliada para previsualización en el navegador (scoped por organización). */
+export async function getFileForPreview(organizationId: string, fileId: string) {
+  const file = await getPrisma().documentFile.findFirst({
+    where: { id: fileId, organizationId },
+    select: {
+      storageKey: true,
+      originalName: true,
+      mimeType: true,
+      extension: true,
+      sizeBytes: true,
+    },
+  });
+  if (!file) throw new DocumentNotFoundError();
+  return file;
+}
+
 function saneCreate<T>(fn: () => Promise<T>): Promise<T> {
   return fn().catch((error: unknown) => {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {

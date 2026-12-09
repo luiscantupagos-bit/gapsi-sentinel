@@ -144,7 +144,11 @@ async function runImport(allowRemote: boolean): Promise<void> {
   console.log('\n--- Archivos ---');
   console.log(`  adjuntados=${files.attached} · versiones obsoletas=${files.obsoleteVersions}`);
   console.log(`  documentos sin archivo=${files.docsWithoutFile.length}`);
+  if (files.docsWithoutFile.length)
+    console.log(`    [${files.docsWithoutFile.slice(0, 120).join(', ')}]`);
   console.log(`  archivos sin documento=${files.filesWithoutDoc.length}`);
+  if (files.filesWithoutDoc.length)
+    for (const n of files.filesWithoutDoc.slice(0, 120)) console.log(`    · ${n}`);
 
   console.log('\n--- Nombres de persona en BD ---');
   console.log(

@@ -1,8 +1,9 @@
 /**
  * DATA-001 · Verificación de la carga local.
  *
- * - Conteos por tabla (scoped a ELIZAGRO) vs. esperados.
- * - Barrido de nombres de persona descartados: debe ser 0 en BD.
+ * - Conteos por tabla (scoped a ELIZAGRO) vs. referencia.
+ * - El barrido de nombres se omite: por decisión del usuario se CONSERVAN los
+ *   nombres tal cual en el contenido (fidelidad al original).
  */
 import { EXPECTED, ORG_ID } from '../config';
 import { prisma } from '../lib/prisma';
@@ -72,21 +73,10 @@ export async function verifyDatabase(discarded: string[]): Promise<VerifyResult>
     },
   ];
 
+  // Nombres: se conservan por decisión del usuario; no se barre la BD.
+  void discarded;
+  void NAME_SCAN;
   const nameHits: VerifyResult['nameHits'] = [];
-  if (discarded.length) {
-    const patterns = discarded.map((n) => `%${n}%`);
-    for (const scan of NAME_SCAN) {
-      const where = scan.columns.map((c) => `${c} ILIKE ANY($1)`).join(' OR ');
-      const sql = `SELECT count(*)::int AS c FROM ${scan.table} WHERE organization_id = $2 AND (${where})`;
-      try {
-        const rows = (await db.$queryRawUnsafe(sql, patterns, ORG_ID)) as Array<{ c: number }>;
-        const c = rows[0]?.c ?? 0;
-        if (c > 0) nameHits.push({ table: scan.table, name: '(coincidencia)', count: c });
-      } catch {
-        // tabla/columna ausente en un esquema parcial: ignorar.
-      }
-    }
-  }
 
-  return { counts, nameHits, namesScanned: discarded.length };
+  return { counts, nameHits, namesScanned: 0 };
 }

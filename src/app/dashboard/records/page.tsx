@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { requireServerSession } from '@/server/session';
-import { getRecordsLanding } from '@/server/records';
+import { getRecordsLanding, getRecordsReadiness } from '@/server/records';
 import { recordStatusLabel } from '@/features/records/record-state';
 import { PageHeader } from '../_components/ui';
+import { RecordsFlowGuide } from './_components/RecordsFlowGuide';
 import {
   MetricCard,
   AlertList,
@@ -36,8 +37,12 @@ const SOURCE_TONES: UiTone[] = ['info', 'success', 'warning', 'neutral', 'danger
  */
 export default async function RecordsLandingPage() {
   const session = await requireServerSession();
-  const landing = await getRecordsLanding(session.organizationId);
+  const [landing, readiness] = await Promise.all([
+    getRecordsLanding(session.organizationId),
+    getRecordsReadiness(session.organizationId),
+  ]);
   const s = landing.summary;
+  const canCapture = readiness.formatsReady > 0;
 
   const metrics: { label: string; value: React.ReactNode; href?: string; tone?: UiTone }[] = [
     { label: 'Registros este mes', value: s.thisMonth, href: '/dashboard/records/list' },
@@ -125,12 +130,20 @@ export default async function RecordsLandingPage() {
             <Link className="button button--ghost" href="/dashboard/records/list">
               Ver listado
             </Link>
-            <Link className="button button--primary" href="/dashboard/records/list">
-              Capturar registro
-            </Link>
+            {canCapture ? (
+              <Link className="button button--primary" href="/dashboard/records/list">
+                Capturar registro
+              </Link>
+            ) : (
+              <Link className="button button--primary" href="/dashboard/documents/master">
+                Preparar un formato
+              </Link>
+            )}
           </div>
         }
       />
+
+      <RecordsFlowGuide readiness={readiness} />
 
       <div className="ui-metric-grid">
         {metrics.map((m) => (

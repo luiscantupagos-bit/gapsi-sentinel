@@ -2,15 +2,19 @@
  * DATA-001 · Documentos desde la Lista maestra (FO-CAL-01.1).
  *
  * N1..N5 → documentos internos; hoja Externos → external/origin external;
- * hoja Registros electrónicos → form/origin internal.
- * Cada documento recibe su versión vigente (label = revisión de la lista maestra).
- * Se respeta el código REAL de ELIZAGRO y se ajusta document_code_counters.
+ * hoja Registros electrónicos → form/origin internal (código sintético).
+ * Cada documento recibe su versión vigente (label = revisión de la lista maestra)
+ * y una `description` legible (ficha) que conserva el NOMBRE del proceso (nunca el
+ * código), la cláusula ISO, el código anterior y las observaciones. Se respeta el
+ * código REAL de ELIZAGRO y se ajusta document_code_counters.
  */
 import {
   COL,
   EXPECTED,
   MASTER_SHEETS,
   ORG_ID,
+  SHEET_CATALOGOS,
+  SHEET_DOC_PROCESO,
   SHEET_EXTERNOS,
   SHEET_REGISTROS_ELECTRONICOS,
   SRC_LISTA_MAESTRA,
@@ -19,7 +23,7 @@ import {
   mapStatus,
 } from '../config';
 import { prisma } from '../lib/prisma';
-import { Report, clean, detUuid, discardName, norm } from '../lib/util';
+import { Report, clean, detUuid, norm } from '../lib/util';
 import { findSourceFile, pick, readWorkbook, type SheetTable } from '../lib/sources';
 import { ensureUserForPuesto } from './org';
 
@@ -31,6 +35,7 @@ export interface ParsedDoc {
   status: string;
   ownerPuesto?: string;
   area?: string;
+  description?: string;
   revisionLabel: string;
   issuedAt?: string;
   nextReviewAt?: string;
@@ -64,36 +69,126 @@ function resolveType(tipoText: string | undefined, defaultType: string): string 
   return defaultType;
 }
 
-/** Convierte una tabla de hoja a ParsedDoc[]. */
-function rowsToDocs(
+/** Une segmentos no vacíos de una ficha con separador, recortando. */
+function joinFicha(parts: Array<string | undefined>, sep = ' · '): string | undefined {
+  const xs = parts.map((p) => clean(p)).filter((p): p is string => !!p);
+  return xs.length ? xs.join(sep) : undefined;
+}
+
+/** Compone la `description` de una fila interna (N1..N5). */
+function describeInternal(
+  row: Record<string, unknown>,
+  processName: string | undefined,
+): string | undefined {
+  const head = joinFicha([
+    processName ? `Proceso: ${processName}` : undefined,
+    pick(row, COL.clausula) ? `Cláusula ISO 9001: ${pick(row, COL.clausula)}` : undefined,
+    pick(row, ['base del registro']) ? `Base del registro: ${pick(row, ['base del registro'])}` : undefined,
+    pick(row, ['retencion']) ? `Retención: ${pick(row, ['retencion'])}` : undefined,
+    pick(row, ['evaluacion preliminar'])
+      ? `Evaluación preliminar: ${pick(row, ['evaluacion preliminar'])}`
+      : undefined,
+    pick(row, COL.documentoRelacionado)
+      ? `Documento relacionado: ${pick(row, COL.documentoRelacionado)}`
+      : undefined,
+    pick(row, COL.codigoAnterior) && norm(pick(row, COL.codigoAnterior) ?? '') !== 'nuevo'
+      ? `Código anterior: ${pick(row, COL.codigoAnterior)}`
+      : undefined,
+  ]);
+  const obs = pick(row, COL.observaciones);
+  return joinFicha([head, obs], '\n');
+}
+
+/** Convierte una tabla de hoja interna (N1..N5) a ParsedDoc[]. */
+function rowsToInternalDocs(
   table: SheetTable,
-  opts: { level: string; defaultType: string; forceOrigin?: 'external'; forceType?: string },
+  opts: { level: string; defaultType: string },
+  processMap: Map<string, string>,
 ): ParsedDoc[] {
   const out: ParsedDoc[] = [];
   for (const row of table.rows) {
-    const code = pick(row, COL.codigo);
-    const title = pick(row, COL.titulo);
-    if (!code && !title) continue; // fila vacía/encabezado de sección
-    const tipoText = pick(row, COL.tipo);
-    const documentType = opts.forceType ?? resolveType(tipoText, opts.defaultType);
-    const origin = opts.forceOrigin ?? 'internal';
-    const ownerRaw = pick(row, COL.responsable);
-    const ownerPuesto = fixPuesto(ownerRaw);
-    // La lista maestra NO debería traer nombres de persona en "responsable";
-    // si el texto no parece puesto, se descarta para la verificación.
-    if (ownerRaw && !ownerPuesto) discardName(ownerRaw);
+    const code = clean(pick(row, COL.codigo));
+    const title = clean(pick(row, COL.titulo));
+    if (!code && !title) continue;
+    const procCode = norm(pick(row, COL.proceso) ?? '');
+    const processName = procCode ? processMap.get(procCode) : undefined;
     out.push({
-      code: (code ?? title ?? '').toString().trim(),
-      title: (title ?? code ?? '').toString().trim(),
-      documentType,
-      origin,
+      code: (code ?? title ?? '').trim(),
+      title: (title ?? code ?? '').trim(),
+      documentType: resolveType(pick(row, COL.tipo), opts.defaultType),
+      origin: 'internal',
       status: mapStatus(pick(row, COL.estatus)),
-      ownerPuesto,
-      area: pick(row, COL.area),
+      ownerPuesto: fixPuesto(pick(row, COL.responsable)),
+      area: clean(pick(row, COL.area)),
+      description: describeInternal(row, processName),
       revisionLabel: normalizeRevision(pick(row, COL.revision)),
       issuedAt: parseDate(pick(row, COL.emision)),
       nextReviewAt: parseDate(pick(row, COL.proximaRevision)),
       level: opts.level,
+    });
+  }
+  return out;
+}
+
+/** Documentos externos (normas/leyes/NOM…), keyed por EXT-NN. */
+function rowsToExternalDocs(table: SheetTable): ParsedDoc[] {
+  const out: ParsedDoc[] = [];
+  for (const row of table.rows) {
+    const id = clean(pick(row, COL.extId));
+    const title = clean(pick(row, COL.extTitulo));
+    if (!id || !title) continue;
+    const aplica = norm(pick(row, COL.extAplica) ?? '');
+    const status = aplica === 'no' ? 'archived' : 'effective';
+    out.push({
+      code: id,
+      title,
+      documentType: 'external',
+      origin: 'external',
+      status,
+      area: undefined,
+      description: joinFicha([
+        pick(row, ['tipo']) ? `Tipo: ${pick(row, ['tipo'])}` : undefined,
+        pick(row, COL.extEmisor) ? `Emisor/autoridad: ${pick(row, COL.extEmisor)}` : undefined,
+        pick(row, COL.extAmbito) ? `Ámbito: ${pick(row, COL.extAmbito)}` : undefined,
+        pick(row, COL.extVigencia) ? `Versión/fecha vigente: ${pick(row, COL.extVigencia)}` : undefined,
+      ]),
+      revisionLabel: 'Rev01',
+      level: 'EXT',
+    });
+  }
+  return out;
+}
+
+/** Registros electrónicos (Microsoft Forms / libros) → form, código sintético REG-ELEC-NN. */
+function rowsToElectronicRecords(table: SheetTable): ParsedDoc[] {
+  const out: ParsedDoc[] = [];
+  let seq = 0;
+  for (const row of table.rows) {
+    const name = clean(pick(row, COL.regFormulario));
+    if (!name) continue;
+    seq += 1;
+    const code = `REG-ELEC-${String(seq).padStart(2, '0')}`;
+    out.push({
+      code,
+      title: name,
+      documentType: 'form',
+      origin: 'internal',
+      status: mapStatus(pick(row, COL.regEstatus)),
+      area: 'Calidad',
+      description: joinFicha(
+        [
+          pick(row, COL.regQueRegistra),
+          joinFicha([
+            pick(row, COL.regTipo) ? `Tipo: ${pick(row, COL.regTipo)}` : undefined,
+            pick(row, COL.regProcedimiento) ? `Procedimiento: ${pick(row, COL.regProcedimiento)}` : undefined,
+            pick(row, COL.regRespaldo) ? `Respaldo impreso: ${pick(row, COL.regRespaldo)}` : undefined,
+            pick(row, COL.regDonde) ? `Respuestas en: ${pick(row, COL.regDonde)}` : undefined,
+          ]),
+        ],
+        '\n',
+      ),
+      revisionLabel: 'Rev01',
+      level: 'REG',
     });
   }
   return out;
@@ -106,6 +201,21 @@ export function normalizeRevision(raw: string | undefined): string {
   const m = /(\d+)/.exec(s);
   const n = m?.[1] ?? '0';
   return `Rev${n.padStart(2, '0')}`;
+}
+
+/** Construye el mapa (código de proceso normalizado → nombre del proceso). */
+function buildProcessMap(bySheet: Map<string, SheetTable>): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const sheetName of [SHEET_CATALOGOS, SHEET_DOC_PROCESO]) {
+    const t = bySheet.get(norm(sheetName));
+    if (!t) continue;
+    for (const row of t.rows) {
+      const code = norm(pick(row, ['proceso']) ?? '');
+      const name = clean(pick(row, ['nombre del proceso']));
+      if (code && name && !map.has(code)) map.set(code, name);
+    }
+  }
+  return map;
 }
 
 export interface ParseResult {
@@ -121,6 +231,7 @@ export async function parseListaMaestra(): Promise<ParseResult> {
   const bySheet = new Map<string, SheetTable>();
   for (const t of tables) bySheet.set(norm(t.sheet), t);
 
+  const processMap = buildProcessMap(bySheet);
   const docs: ParsedDoc[] = [];
   const perSheet: Record<string, number> = {};
   let internos = 0;
@@ -131,38 +242,25 @@ export async function parseListaMaestra(): Promise<ParseResult> {
       perSheet[def.sheet] = 0;
       continue;
     }
-    const parsed = rowsToDocs(table, { level: def.level, defaultType: def.defaultType });
+    const parsed = rowsToInternalDocs(table, { level: def.level, defaultType: def.defaultType }, processMap);
     perSheet[def.sheet] = parsed.length;
     internos += parsed.length;
     docs.push(...parsed);
   }
 
   const extTable = bySheet.get(norm(SHEET_EXTERNOS));
-  const extDocs = extTable
-    ? rowsToDocs(extTable, {
-        level: 'EXT',
-        defaultType: 'external',
-        forceOrigin: 'external',
-        forceType: 'external',
-      })
-    : [];
+  const extDocs = extTable ? rowsToExternalDocs(extTable) : [];
   perSheet[SHEET_EXTERNOS] = extDocs.length;
   docs.push(...extDocs);
 
   const regTable = bySheet.get(norm(SHEET_REGISTROS_ELECTRONICOS));
-  const regDocs = regTable
-    ? rowsToDocs(regTable, { level: 'REG', defaultType: 'form', forceType: 'form' })
-    : [];
+  const regDocs = regTable ? rowsToElectronicRecords(regTable) : [];
   perSheet[SHEET_REGISTROS_ELECTRONICOS] = regDocs.length;
   docs.push(...regDocs);
 
   return {
     docs,
-    counts: {
-      internos,
-      externos: extDocs.length,
-      registrosElectronicos: regDocs.length,
-    },
+    counts: { internos, externos: extDocs.length, registrosElectronicos: regDocs.length },
     perSheet,
   };
 }
@@ -196,6 +294,7 @@ export async function upsertDocument(doc: ParsedDoc, report: Report): Promise<st
     where: { organizationId_code: { organizationId: ORG_ID, code: doc.code } },
     update: {
       title: doc.title,
+      description: doc.description ?? null,
       documentType: doc.documentType,
       origin: doc.origin,
       status: doc.status,
@@ -211,6 +310,7 @@ export async function upsertDocument(doc: ParsedDoc, report: Report): Promise<st
       organizationId: ORG_ID,
       code: doc.code,
       title: doc.title,
+      description: doc.description ?? null,
       documentType: doc.documentType,
       origin: doc.origin,
       status: doc.status,
@@ -279,22 +379,28 @@ export async function upsertDocument(doc: ParsedDoc, report: Report): Promise<st
 
 export async function importDocuments(report: Report): Promise<ParseResult> {
   const parsed = await parseListaMaestra();
+  const seen = new Set<string>();
   for (const doc of parsed.docs) {
     if (!doc.code) {
       report.warn(`Documento sin código (título="${doc.title}") omitido.`);
       report.bump('skipped', 'documents');
       continue;
     }
+    if (seen.has(doc.code)) {
+      report.warn(`Código duplicado en lista maestra omitido: ${doc.code}.`);
+      report.bump('skipped', 'documents');
+      continue;
+    }
+    seen.add(doc.code);
     await upsertDocument(doc, report);
   }
-  // Avisos de desviación vs esperado.
   if (parsed.counts.internos !== EXPECTED.internos)
-    report.warn(`Internos: ${parsed.counts.internos} (esperado ${EXPECTED.internos}).`);
+    report.warn(`Internos: ${parsed.counts.internos} (ref ${EXPECTED.internos}).`);
   if (parsed.counts.externos !== EXPECTED.externos)
-    report.warn(`Externos: ${parsed.counts.externos} (esperado ${EXPECTED.externos}).`);
+    report.warn(`Externos: ${parsed.counts.externos} (ref ${EXPECTED.externos}).`);
   if (parsed.counts.registrosElectronicos !== EXPECTED.registrosElectronicos)
     report.warn(
-      `Registros electrónicos: ${parsed.counts.registrosElectronicos} (esperado ${EXPECTED.registrosElectronicos}).`,
+      `Registros electrónicos: ${parsed.counts.registrosElectronicos} (ref ${EXPECTED.registrosElectronicos}).`,
     );
   return parsed;
 }

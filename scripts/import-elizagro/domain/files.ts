@@ -9,15 +9,15 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { ORG_ID, SRC_SISTEMA_DOCUMENTAL_DIR } from '../config';
+import { ORG_ID, SKIP_DIRS, SRC_SISTEMA_DOCUMENTAL_DIR } from '../config';
 import { prisma } from '../lib/prisma';
 import { Report, detUuid, norm } from '../lib/util';
 import { findSourceFile } from '../lib/sources';
 import { saveLocalFile } from '../lib/storage';
 import { normalizeRevision, parseCode, type ParsedDoc } from './documents';
 
-const EXCLUDE_DIRS = ['_temp', 'respaldo versiones previas', 'firmas sgc'];
-const EXCLUDE_EXT = ['.osts', '.yaml', '.yml', '.json', '.zip'];
+const EXCLUDE_DIRS = [...SKIP_DIRS];
+const EXCLUDE_EXT = ['.osts', '.yaml', '.yml', '.json', '.zip', '.ics', '.html', '.csv'];
 
 interface FoundFile {
   full: string;
@@ -84,11 +84,19 @@ function locateDir(): string | undefined {
   return undefined;
 }
 
-/** Extrae el código ELIZAGRO del nombre de archivo, si aparece. */
-function codeFromName(name: string, codes: string[]): string | undefined {
+/**
+ * Extrae el código ELIZAGRO del nombre de archivo. El nombre SIEMPRE empieza con
+ * el código; se exige que el código vaya seguido de fin o espacio para no cruzar
+ * ES-CAL-1 con ES-CAL-10. Se prueba el código más largo primero.
+ * `codesSorted` debe venir ordenado por longitud normalizada descendente.
+ */
+function codeFromName(
+  name: string,
+  codesSorted: Array<{ code: string; n: string }>,
+): string | undefined {
   const n = norm(name);
-  for (const code of codes) {
-    if (n.includes(norm(code))) return code;
+  for (const { code, n: cn } of codesSorted) {
+    if (n === cn || n.startsWith(`${cn} `)) return code;
   }
   return undefined;
 }
@@ -103,6 +111,34 @@ export interface FileReport {
   obsoleteVersions: number;
   docsWithoutFile: string[];
   filesWithoutDoc: string[];
+}
+
+/** Penaliza nombres de trabajo y premia solape con el título del documento. */
+function scoreCandidate(name: string, docTitle: string): number {
+  const n = norm(name);
+  let score = 0;
+  if (name.startsWith('~$')) score += 1000;
+  if (/\btmp\b/.test(n)) score += 500;
+  if (/borrador/.test(n)) score += 200;
+  if (/\banexo\b|mapa de procesos/.test(n)) score += 50;
+  const titleTokens = new Set(norm(docTitle).split(' ').filter((t) => t.length >= 4));
+  const nameTokens = new Set(n.split(' ').filter((t) => t.length >= 4));
+  let overlap = 0;
+  for (const t of titleTokens) if (nameTokens.has(t)) overlap += 1;
+  score -= overlap * 5;
+  score += n.length * 0.01; // desempate: nombre más corto
+  return score;
+}
+
+const EXT_OK = new Set(['pdf', 'docx', 'doc', 'xlsx', 'xls', 'pptx', 'png', 'jpg', 'jpeg']);
+
+interface Group {
+  code: string;
+  rev: string;
+  isCurrent: boolean;
+  verId: string;
+  docId: string;
+  files: FoundFile[];
 }
 
 /** Adjunta archivos a las versiones. `docs` = documentos ya parseados. */
@@ -126,34 +162,61 @@ export async function importFiles(docs: ParsedDoc[], report: Report): Promise<Fi
   const files: FoundFile[] = [];
   walk(dir, files);
 
-  const codes = docs.map((d) => d.code);
+  // Solo documentos internos tienen archivo; código más largo primero evita
+  // cruces (ES-CAL-1 vs ES-CAL-10).
+  const internal = docs.filter((d) => d.origin === 'internal');
+  const codesSorted = internal
+    .map((d) => ({ code: d.code, n: norm(d.code) }))
+    .sort((a, b) => b.n.length - a.n.length);
+  const titleByCode = new Map(internal.map((d) => [d.code, d.title]));
   const currentRevByCode = new Map(docs.map((d) => [d.code, d.revisionLabel]));
   const matchedCodes = new Set<string>();
 
+  // 1) Agrupar archivos por (código, revisión).
+  const groups = new Map<string, Group>();
   for (const f of files) {
-    const code = codeFromName(f.name, codes);
+    if (!EXT_OK.has(path.extname(f.name).replace('.', '').toLowerCase())) {
+      result.filesWithoutDoc.push(f.name);
+      continue;
+    }
+    const code = codeFromName(f.name, codesSorted);
     if (!code) {
       result.filesWithoutDoc.push(f.name);
       continue;
     }
     matchedCodes.add(code);
     const rev = revFromName(f.name);
-    const docId = detUuid('document', ORG_ID, code);
-    const isCurrent = rev === (currentRevByCode.get(code) ?? rev);
-    const verId = isCurrent
-      ? detUuid('docver', ORG_ID, code, currentRevByCode.get(code) ?? rev)
-      : detUuid('docver', ORG_ID, code, rev);
+    const currentRev = currentRevByCode.get(code) ?? rev;
+    const isCurrent = rev === currentRev;
+    const verLabel = isCurrent ? currentRev : rev;
+    const key = `${code}__${verLabel}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = {
+        code,
+        rev: verLabel,
+        isCurrent,
+        verId: detUuid('docver', ORG_ID, code, verLabel),
+        docId: detUuid('document', ORG_ID, code),
+        files: [],
+      };
+      groups.set(key, g);
+    }
+    g.files.push(f);
+  }
 
-    // Versión obsoleta si la Rev del archivo no es la vigente.
-    if (!isCurrent) {
-      const existingVer = await db.documentVersion.findUnique({ where: { id: verId } });
+  // 2) Por grupo: crea versión obsoleta si aplica; adjunta el mejor como `main`
+  //    y el resto como `attachment` (nada se pierde).
+  for (const g of groups.values()) {
+    if (!g.isCurrent) {
+      const existingVer = await db.documentVersion.findUnique({ where: { id: g.verId } });
       if (!existingVer) {
         await db.documentVersion.create({
           data: {
-            id: verId,
+            id: g.verId,
             organizationId: ORG_ID,
-            documentId: docId,
-            label: rev,
+            documentId: g.docId,
+            label: g.rev,
             status: 'obsolete',
             isCurrent: false,
           },
@@ -163,47 +226,60 @@ export async function importFiles(docs: ParsedDoc[], report: Report): Promise<Fi
       }
     }
 
-    // Adjuntar archivo principal (idempotente por id determinista del DocumentFile).
-    const data = readFileSync(f.full);
-    const saved = saveLocalFile({
-      organizationId: ORG_ID,
-      versionId: verId,
-      originalName: f.name,
-      data,
-    });
-    const fileId = detUuid('docfile', ORG_ID, verId, 'main');
-    const existingFile = await db.documentFile.findUnique({ where: { id: fileId } });
-    await db.documentFile.upsert({
-      where: { id: fileId },
-      update: {
-        originalName: f.name,
-        storedName: saved.storedName,
-        mimeType: saved.mimeType,
-        sizeBytes: saved.sizeBytes,
-        extension: saved.extension,
-        storageKey: saved.storageKey,
-        checksum: saved.checksum,
-      },
-      create: {
-        id: fileId,
+    const title = titleByCode.get(g.code) ?? g.code;
+    const ordered = [...g.files].sort(
+      (a, b) => scoreCandidate(a.name, title) - scoreCandidate(b.name, title),
+    );
+
+    for (let i = 0; i < ordered.length; i++) {
+      const f = ordered[i]!;
+      const isMain = i === 0;
+      const suffix = isMain ? undefined : `att${String(i).padStart(2, '0')}`;
+      const fileId = isMain
+        ? detUuid('docfile', ORG_ID, g.verId, 'main')
+        : detUuid('docfile', ORG_ID, g.verId, 'att', norm(f.name));
+      const data = readFileSync(f.full);
+      const saved = saveLocalFile({
         organizationId: ORG_ID,
-        documentVersionId: verId,
-        kind: 'main',
+        versionId: g.verId,
         originalName: f.name,
-        storedName: saved.storedName,
-        mimeType: saved.mimeType,
-        sizeBytes: saved.sizeBytes,
-        extension: saved.extension,
-        storageKey: saved.storageKey,
-        checksum: saved.checksum,
-      },
-    });
-    report.bump(existingFile ? 'updated' : 'created', 'document_files');
-    result.attached += 1;
+        data,
+        suffix,
+      });
+      const existingFile = await db.documentFile.findUnique({ where: { id: fileId } });
+      await db.documentFile.upsert({
+        where: { id: fileId },
+        update: {
+          originalName: f.name,
+          storedName: saved.storedName,
+          mimeType: saved.mimeType,
+          sizeBytes: saved.sizeBytes,
+          extension: saved.extension,
+          storageKey: saved.storageKey,
+          checksum: saved.checksum,
+          kind: isMain ? 'main' : 'attachment',
+        },
+        create: {
+          id: fileId,
+          organizationId: ORG_ID,
+          documentVersionId: g.verId,
+          kind: isMain ? 'main' : 'attachment',
+          originalName: f.name,
+          storedName: saved.storedName,
+          mimeType: saved.mimeType,
+          sizeBytes: saved.sizeBytes,
+          extension: saved.extension,
+          storageKey: saved.storageKey,
+          checksum: saved.checksum,
+        },
+      });
+      report.bump(existingFile ? 'updated' : 'created', 'document_files');
+      if (isMain) result.attached += 1;
+    }
   }
 
-  result.docsWithoutFile = docs
-    .filter((d) => d.origin === 'internal' && !matchedCodes.has(d.code))
+  result.docsWithoutFile = internal
+    .filter((d) => !matchedCodes.has(d.code))
     .map((d) => d.code);
 
   return result;

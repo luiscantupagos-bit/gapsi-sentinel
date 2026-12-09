@@ -8,15 +8,45 @@ import {
   getStructuredContent,
   listDocumentAreas,
 } from '@/server/documents';
+import { renderOfficePreview } from '@/server/office-preview';
 import { getUserVersionContext } from '@/server/document-workflow';
 import { DocumentToolbar } from './DocumentToolbar';
 import { ProgramTabs } from './ProgramTabs';
 
+const TYPE_LABEL: Record<string, string> = {
+  policy: 'Política',
+  manual: 'Manual',
+  procedure: 'Procedimiento',
+  instruction: 'Instructivo',
+  program: 'Programa',
+  plan: 'Plan',
+  form: 'Formato',
+  record: 'Registro',
+  specification: 'Especificación',
+  matrix: 'Matriz',
+  external: 'Documento externo',
+  annex: 'Apoyo visual / anexo',
+  other: 'Otro',
+};
+const STATUS_LABEL: Record<string, string> = {
+  draft: 'Borrador',
+  in_review: 'En aprobación',
+  effective: 'Vigente',
+  obsolete: 'Obsoleto',
+  archived: 'Archivado',
+};
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /**
- * Vista canónica del documento (DOC-UX-003 §3-4). Es la VISTA PREVIA/render del
- * documento como contenido principal, con la toolbar de acciones ARRIBA. El panel
- * administrativo vive en `./panel`. Todos los enlaces de la app (código, nombre,
- * biblioteca, maestro, relaciones, referencias) llegan aquí.
+ * Vista canónica del documento. Es la VISTA PREVIA/render del documento como
+ * contenido principal, con la toolbar de acciones arriba. Para el SGC de ELIZAGRO
+ * (DATA-001) muestra una ficha de metadatos + el ARCHIVO ORIGINAL lo más parecido
+ * al original (PDF/imagen en línea; Word/Excel renderizados; otros, descarga).
  */
 export default async function DocumentViewPage({
   params,
@@ -54,6 +84,13 @@ export default async function DocumentViewPage({
     renderedHtml = editor.contentHtml ?? null;
   }
 
+  // Archivo original de la versión vigente (y adjuntos).
+  const mainFile = doc.currentFiles.find((f) => f.kind === 'main') ?? null;
+  const attachments = doc.currentFiles.filter((f) => f.kind !== 'main');
+  const preview = mainFile ? await renderOfficePreview(session.organizationId, mainFile.id) : null;
+  const fileHref = (fileId: string, inline = false) =>
+    `/dashboard/documents/${doc.id}/files/${fileId}${inline ? '?inline=1' : ''}`;
+
   const panelHref = `/dashboard/documents/${doc.id}/panel`;
 
   return (
@@ -90,11 +127,46 @@ export default async function DocumentViewPage({
 
       {doc.documentType === 'program' && <ProgramTabs documentId={doc.id} active="document" />}
 
+      {/* Ficha de metadatos: estructura del SGC junto al documento original. */}
+      <section className="doc-ficha">
+        <dl>
+          <div>
+            <dt>Tipo</dt>
+            <dd>{TYPE_LABEL[doc.documentType] ?? doc.documentType}</dd>
+          </div>
+          <div>
+            <dt>Área</dt>
+            <dd>{doc.ownerArea ?? '—'}</dd>
+          </div>
+          <div>
+            <dt>Estatus</dt>
+            <dd>
+              <span className={`badge badge--${doc.status}`}>
+                {STATUS_LABEL[doc.status] ?? doc.status}
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt>Revisión</dt>
+            <dd>{doc.currentVersionLabel ?? '—'}</dd>
+          </div>
+          <div>
+            <dt>Dueño (puesto)</dt>
+            <dd>{doc.responsibleName ?? '—'}</dd>
+          </div>
+          <div>
+            <dt>Próxima revisión</dt>
+            <dd>{doc.nextReviewAt ?? '—'}</dd>
+          </div>
+        </dl>
+        {doc.description && <p className="doc-ficha__desc">{doc.description}</p>}
+      </section>
+
       {doc.documentType === 'form' && (
         <div className="doc-formbanner">
           <p>
             <strong>Formato digital.</strong> Diseña el formulario de captura de este formato; los
-            registros (DOC-004) usarán la versión publicada.
+            registros usarán la versión publicada.
           </p>
           <Link className="button button--ghost" href={`/dashboard/documents/${doc.id}/form`}>
             Diseñar formulario
@@ -102,27 +174,74 @@ export default async function DocumentViewPage({
         </div>
       )}
 
-      {isExternal ? (
+      {/* Contenido estructurado/enriquecido si existe; si no, el archivo original. */}
+      {renderedHtml ? (
+        <div className="doc-view">
+          <div dangerouslySetInnerHTML={{ __html: renderedHtml }} />
+        </div>
+      ) : preview && mainFile ? (
+        <section className="doc-original">
+          <div className="doc-original__bar">
+            <span className="doc-original__name" title={preview.name}>
+              📄 {preview.name} <span className="muted">· {formatBytes(preview.sizeBytes)}</span>
+            </span>
+            <span className="doc-original__actions">
+              <a className="button button--ghost" href={fileHref(mainFile.id, true)} target="_blank" rel="noreferrer">
+                Abrir en pestaña
+              </a>
+              <a className="button" href={fileHref(mainFile.id)}>
+                Descargar original
+              </a>
+            </span>
+          </div>
+
+          {preview.mode === 'pdf' && (
+            <iframe className="doc-original__frame" src={fileHref(mainFile.id, true)} title={preview.name} />
+          )}
+          {preview.mode === 'image' && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="doc-original__img" src={fileHref(mainFile.id, true)} alt={preview.name} />
+          )}
+          {preview.mode === 'html' && (
+            <div className={`doc-render doc-render--${preview.source}`}>
+              <div dangerouslySetInnerHTML={{ __html: preview.html }} />
+            </div>
+          )}
+          {preview.mode === 'download' && (
+            <div className="doc-original__fallback">
+              <p>{preview.reason}</p>
+              <a className="button" href={fileHref(mainFile.id)}>
+                Descargar {preview.ext.toUpperCase()}
+              </a>
+            </div>
+          )}
+        </section>
+      ) : isExternal ? (
         <div className="external-doc-card">
           <p>
-            <strong>Documento externo registrado.</strong> C3 Sentinel conserva el archivo y sus
-            metadatos; su contenido no se transcribe.
+            <strong>Documento externo registrado.</strong> C3 Sentinel conserva la referencia y sus
+            metadatos (emisor, ámbito, vigencia).
           </p>
-          <p className="muted">
-            Consulta el archivo y sus datos desde el{' '}
-            <Link href={panelHref}>panel del documento</Link>.
-          </p>
-        </div>
-      ) : renderedHtml ? (
-        <div className="doc-view">
-          {/* HTML generado en servidor desde datos estructurados (allowlist, sin scripts). */}
-          <div dangerouslySetInnerHTML={{ __html: renderedHtml }} />
         </div>
       ) : (
         <p className="empty-state">
-          Este documento aún no tiene contenido para mostrar.{' '}
+          Este documento aún no tiene archivo ni contenido para mostrar.{' '}
           <Link href={panelHref}>Ir al panel del documento</Link>.
         </p>
+      )}
+
+      {attachments.length > 0 && (
+        <section className="doc-attachments">
+          <h2>Anexos y documentos relacionados ({attachments.length})</h2>
+          <ul>
+            {attachments.map((f) => (
+              <li key={f.id}>
+                <a href={fileHref(f.id)}>{f.originalName}</a>{' '}
+                <span className="muted">· {formatBytes(f.sizeBytes)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </main>
   );

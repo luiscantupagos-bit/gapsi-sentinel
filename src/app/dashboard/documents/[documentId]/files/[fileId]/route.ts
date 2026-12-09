@@ -11,7 +11,7 @@ import { DocumentNotFoundError, getFileForDownload } from '@/server/documents';
 import { readDocumentFile } from '@/server/document-storage';
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ documentId: string; fileId: string }> },
 ) {
   const session = await requireServerSession();
@@ -29,11 +29,15 @@ export async function GET(
 
   const data = await readDocumentFile(session.organizationId, file.storageKey);
   const safeName = file.originalName.replace(/["\\\r\n]/g, '_');
+  // `?inline=1` permite la vista previa nativa (PDF/imagen) sin forzar descarga.
+  const inline = req.nextUrl.searchParams.get('inline') === '1';
+  const disposition = `${inline ? 'inline' : 'attachment'}; filename="${safeName}"`;
   return new Response(new Uint8Array(data), {
     headers: {
       'Content-Type': file.mimeType,
-      'Content-Disposition': `attachment; filename="${safeName}"`,
+      'Content-Disposition': disposition,
       'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
     },
   });
 }

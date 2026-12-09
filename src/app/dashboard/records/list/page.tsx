@@ -1,11 +1,12 @@
 import { requireServerSession } from '@/server/session';
-import { getRecords, listAvailableForms } from '@/server/records';
+import { getRecords, getRecordsReadiness, listAvailableForms } from '@/server/records';
 import {
   RECORD_STATUSES,
   RECORD_SOURCE_GROUPS,
   type RecordStatus,
 } from '@/features/records/record-state';
 import { RecordsIndex } from '../_components/RecordsIndex';
+import { RecordsFlowGuide } from '../_components/RecordsFlowGuide';
 
 type Filter = 'all' | 'mine' | RecordStatus;
 
@@ -30,9 +31,10 @@ export default async function RecordsListPage({
   const sp = await searchParams;
   const source = sp.source && RECORD_SOURCE_GROUPS[sp.source] ? sp.source : null;
 
-  const [records, forms] = await Promise.all([
+  const [records, forms, readiness] = await Promise.all([
     getRecords(session.organizationId, session.userId),
     listAvailableForms(session.organizationId),
+    getRecordsReadiness(session.organizationId),
   ]);
 
   return (
@@ -41,6 +43,7 @@ export default async function RecordsListPage({
       forms={forms}
       initialFilter={parseFilter(sp.filter)}
       initialSource={source}
+      guide={<RecordsFlowGuide readiness={readiness} />}
     />
   );
 }

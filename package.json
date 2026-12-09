@@ -45,6 +45,8 @@
     "@tiptap/react": "^2.11.5",
     "@tiptap/starter-kit": "^2.11.5",
     "exceljs": "^4.4.0",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.13.1",
     "next": "15.5.29",
     "react": "19.0.0",
     "react-dom": "19.0.0"

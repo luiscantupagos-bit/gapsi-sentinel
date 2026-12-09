@@ -235,6 +235,73 @@ export async function listAvailableForms(organizationId: string): Promise<Availa
     }));
 }
 
+// --- Preparación de formatos (cadena Formato → Formulario → Registro) ---------
+export interface FormatPrepItem {
+  documentId: string;
+  code: string;
+  title: string;
+  status: string;
+  /** Ya tiene formulario con campos diseñado pero su versión vigente no está publicada. */
+  hasDraftForm: boolean;
+}
+export interface RecordsReadiness {
+  /** Documentos tipo «Formato» no archivados. */
+  formatsTotal: number;
+  /** Formatos con formulario publicado y con campos (listos para capturar). */
+  formatsReady: number;
+  /** Registros capturados (todas las versiones). */
+  recordsTotal: number;
+  /** Formatos que aún NO se pueden capturar (para diseñar/publicar su formulario). */
+  candidates: FormatPrepItem[];
+}
+
+/**
+ * Estado de preparación de la cadena Formato → Formulario → Registro. Hace visible y accionable
+ * el flujo: cuántos formatos existen, cuántos ya tienen formulario publicado (capturables) y
+ * cuáles faltan por preparar (enlazables a su diseñador). Alcance por organización.
+ */
+export async function getRecordsReadiness(organizationId: string): Promise<RecordsReadiness> {
+  const [rows, recordsTotal] = await withOrgContext(organizationId, async (tx) => {
+    const versions = await tx.documentVersion.findMany({
+      where: {
+        organizationId,
+        isCurrent: true,
+        document: { documentType: 'form', archivedAt: null },
+      },
+      select: {
+        status: true,
+        formSchema: true,
+        document: { select: { id: true, code: true, title: true, status: true } },
+      },
+      orderBy: { document: { code: 'asc' } },
+    });
+    const total = await tx.recordInstance.count({ where: { organizationId } });
+    return [versions, total] as const;
+  });
+
+  let formatsReady = 0;
+  const candidates: FormatPrepItem[] = [];
+  for (const v of rows) {
+    const hasFields = schemaHasFields(readSchema(v.formSchema));
+    const ready = v.status === 'published' && hasFields;
+    if (ready) {
+      formatsReady += 1;
+    } else {
+      candidates.push({
+        documentId: v.document.id,
+        code: v.document.code,
+        title: v.document.title,
+        status: v.document.status,
+        hasDraftForm: hasFields,
+      });
+    }
+  }
+  // Primero los que ya tienen formulario diseñado (más cerca de publicarse).
+  candidates.sort((a, b) => Number(b.hasDraftForm) - Number(a.hasDraftForm));
+
+  return { formatsTotal: rows.length, formatsReady, recordsTotal, candidates };
+}
+
 // --- Crear registro ----------------------------------------------------------
 export interface CreateRecordInput {
   documentId: string;

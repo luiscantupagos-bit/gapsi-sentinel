@@ -75,11 +75,13 @@ export function RecordsIndex({
   forms,
   initialFilter = 'all',
   initialSource = null,
+  guide = null,
 }: {
   records: RecordListItem[];
   forms: AvailableForm[];
   initialFilter?: Filter;
   initialSource?: string | null;
+  guide?: React.ReactNode;
 }) {
   const [filter, setFilter] = useState<Filter>(initialFilter);
 
@@ -103,11 +105,8 @@ export function RecordsIndex({
       <div className="page-head">
         <h1>Registros</h1>
       </div>
-      <p className="msg msg--info">
-        Un registro es el llenado de un <strong>Formato</strong> usando una versión exacta de su
-        formulario. El registro conserva la referencia a esa versión aunque el formato cambie
-        después.
-      </p>
+
+      {guide}
 
       {sourceLabel ? (
         <p className="msg msg--info filter-chip">
@@ -118,10 +117,12 @@ export function RecordsIndex({
         </p>
       ) : null}
 
-      <section className="record-new-panel">
-        <h2>Nuevo registro</h2>
-        <NewRecordForm forms={forms} />
-      </section>
+      {forms.length > 0 && (
+        <section className="record-new-panel">
+          <h2>Nuevo registro</h2>
+          <NewRecordForm forms={forms} />
+        </section>
+      )}
 
       <div className="doc-panel__tablist" role="tablist" aria-label="Filtros de registros">
         {FILTERS.map((f) => (

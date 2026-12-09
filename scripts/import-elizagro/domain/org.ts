@@ -8,6 +8,9 @@ import {
   ORG_ID,
   ORG_NAME,
   ORG_SLUG,
+  OWNER_PUESTO,
+  SESSION_USER_EMAIL,
+  SESSION_USER_ID,
   SITES,
   THEME,
   areaForPuesto,
@@ -108,6 +111,30 @@ export async function seedOrganization(report: Report): Promise<void> {
     });
     report.bump(existing ? 'updated' : 'created', 'sites');
   }
+
+  // Usuario de la sesión del app (dev): owner de ELIZAGRO con id fijo.
+  const existingSessionUser = await db.user.findUnique({ where: { id: SESSION_USER_ID } });
+  await db.user.upsert({
+    where: { id: SESSION_USER_ID },
+    update: { email: SESSION_USER_EMAIL, displayName: `${OWNER_PUESTO} (sesión)` },
+    create: {
+      id: SESSION_USER_ID,
+      email: SESSION_USER_EMAIL,
+      displayName: `${OWNER_PUESTO} (sesión)`,
+    },
+  });
+  report.bump(existingSessionUser ? 'updated' : 'created', 'users');
+  await db.membership.upsert({
+    where: { organizationId_userId: { organizationId: ORG_ID, userId: SESSION_USER_ID } },
+    update: { role: 'owner', status: 'active' },
+    create: {
+      id: detUuid('membership', ORG_ID, SESSION_USER_ID),
+      organizationId: ORG_ID,
+      userId: SESSION_USER_ID,
+      role: 'owner',
+      status: 'active',
+    },
+  });
 
   // Usuarios base por puesto (uno por puesto).
   for (const puesto of ALL_PUESTOS) {

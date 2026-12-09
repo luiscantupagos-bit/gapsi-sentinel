@@ -36,15 +36,20 @@ export interface SavedFile {
   checksum: string;
 }
 
-/** Guarda el buffer bajo `<baseDir>/<org>/<versionId>.<ext>` (idempotente). */
+/**
+ * Guarda el buffer bajo `<baseDir>/<org>/<versionId>[-<suffix>].<ext>` (idempotente).
+ * `suffix` distingue adjuntos múltiples de una misma versión (main vs attachments).
+ */
 export function saveLocalFile(input: {
   organizationId: string;
   versionId: string;
   originalName: string;
   data: Buffer;
+  suffix?: string;
 }): SavedFile {
   const ext = (path.extname(input.originalName).replace('.', '') || 'bin').toLowerCase();
-  const storedName = `${input.versionId}.${ext}`;
+  const base = input.suffix ? `${input.versionId}-${input.suffix}` : input.versionId;
+  const storedName = `${base}.${ext}`;
   const storageKey = `${input.organizationId}/${storedName}`;
   const dir = path.join(baseDir(), input.organizationId);
   mkdirSync(dir, { recursive: true });
